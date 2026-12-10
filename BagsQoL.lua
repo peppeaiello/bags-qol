@@ -256,6 +256,24 @@ local function NewWindow(kind)
     w.searchHint:SetText("Search...")
     search:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() end)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    search:SetTextInsets(0, 16, 0, 0)
+    -- the X that clears the search (shown only while there is text)
+    local clear = CreateFrame("Button", nil, search)
+    clear:SetSize(14, 14)
+    clear:SetPoint("RIGHT", -2, 0)
+    clear.tex = clear:CreateTexture(nil, "ARTWORK")
+    clear.tex:SetAllPoints()
+    clear.tex:SetTexture("Interface\\FriendsFrame\\ClearBroadcastIcon")
+    clear.tex:SetAlpha(0.6)
+    clear:SetScript("OnEnter", function(self) self.tex:SetAlpha(1) end)
+    clear:SetScript("OnLeave", function(self) self.tex:SetAlpha(0.6) end)
+    clear:SetScript("OnClick", function()
+        search:SetText("")
+        search:ClearFocus()
+        PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF or 857)
+    end)
+    clear:Hide()
+    w.searchClear = clear
 
     -- footer
     w.money = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -1009,6 +1027,7 @@ local function LayoutWindow(w)
     local search, content = w.search, w.content
     local text = (search:GetText() or ""):lower()
     w.searchHint:SetShown(text == "" and not search:HasFocus())
+    w.searchClear:SetShown(text ~= "")
     local y = 0
     local usedHeaders = 0
     -- columns from the window width (saved by the corner grip), 10 by default

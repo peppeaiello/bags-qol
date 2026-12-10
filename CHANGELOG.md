@@ -12,6 +12,7 @@
 - Keep is split into Gear, Consumables, Materials and Other (Options can turn it off).
 - Disenchant next: a button on the Disenchant section disenchants the least valuable item, one per click.
 - Tooltip on green and blue gear: what disenchanting gives, vendor vs auction vs disenchant, and which pays most.
+- An X in the search box clears the search.
 - /qb bank opens the bank, /qb reset puts both windows back.
 
 ## 1.2.0
