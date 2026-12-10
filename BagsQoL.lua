@@ -114,8 +114,10 @@ end
 ---------------------------------------------------------------------------
 -- Small flat buttons
 ---------------------------------------------------------------------------
-local function FlatButton(parent, text, width)
-    local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate")
+local function FlatButton(parent, text, width, template)
+    local tmpl = BackdropTemplateMixin and "BackdropTemplate"
+    if template then tmpl = tmpl and (template .. ", " .. tmpl) or template end
+    local b = CreateFrame("Button", nil, parent, tmpl)
     b:SetSize(width, 20)
     b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
     b:SetBackdropColor(0.15, 0.13, 0.10, 0.95)
@@ -424,6 +426,8 @@ local OPTION_LIST = {
       tip = "When you open a merchant, every item in the Sell section is sold for you. Blue and better items are never sold unless you marked them Sell yourself." },
     { key = "hideCounts", invert = true, label = "Item counts of all your characters",
       tip = "Item tooltips show how many you have in your bags and bank, and on your other characters. A character is counted after it opens its bags (and its bank) once with Bags QoL." },
+    { key = "keepOneGroup", invert = true, label = "Split Keep into groups",
+      tip = "Keep is shown as Gear, Consumables, Materials and Other, each with its own +/-. Turn it off for one Keep section." },
     { key = "blizzBank", invert = true, label = "Use Bags QoL for the bank",
       tip = "At the banker, your bank opens in the Bags QoL bank window. Turn it off to use the game's bank window (for example to change the settings of your bank tabs)." },
 }
@@ -466,6 +470,7 @@ for i, opt in ipairs(OPTION_LIST) do
         PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
         UpdateSwitches()
         if opt.key == "blizzBank" and ns.ApplyBankChoice then ns.ApplyBankChoice() end
+        if opt.key == "keepOneGroup" and ns.Layout then ns.Layout() end
     end)
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -822,6 +827,23 @@ local function Judge(e, info, isQuest)
     end
     e.name = ns.GetInfo(info.hyperlink or info.itemID) or ""
     e.quality = info.quality or 1
+    local GetInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    e.classID = GetInstant and select(6, GetInstant(info.itemID))
+end
+
+-- Keep is shown in groups (greens of different shades)
+local KEEP_GROUPS = {
+    { key = "gear", label = "Gear", color = { 0.35, 0.85, 0.45 } },
+    { key = "cons", label = "Consumables", color = { 0.55, 0.90, 0.55 } },
+    { key = "mats", label = "Materials", color = { 0.40, 0.75, 0.55 } },
+    { key = "other", label = "Other", color = { 0.50, 0.70, 0.45 } },
+}
+local function KeepGroup(e)
+    local c = e.classID
+    if c == 2 or c == 4 then return "gear" end   -- weapons, armor
+    if c == 0 then return "cons" end              -- consumables
+    if c == 7 or c == 5 then return "mats" end    -- trade goods, reagents
+    return "other"
 end
 
 -- reads some containers into a list of entries (bagIsSpecial: does this bag get its own section)
@@ -1020,6 +1042,7 @@ local function LayoutWindow(w)
         return closed
     end
 
+    local dHeader -- the Disenchant section's header (bags window): the Disenchant next button sits on it
     local ghostCount = 0
     local function Grid(list)
         for i, e in ipairs(list) do
@@ -1084,7 +1107,26 @@ local function LayoutWindow(w)
                 for _, e in ipairs(list) do total = total + (e.value or 0) end
                 local valueText = ("%d item%s"):format(#list, #list == 1 and "" or "s")
                 if total > 0 and k ~= "K" and k ~= "Q" then valueText = valueText .. "  ·  " .. ns.Money(total) end
-                if not Header(v.label, v.color, valueText, k) then Grid(list) end
+                if k == "K" and not db.keepOneGroup then
+                    -- Keep in groups: Gear, Consumables, Materials, Other (Options can turn it off)
+                    local byGroup = {}
+                    for _, e in ipairs(list) do
+                        local g = KeepGroup(e)
+                        byGroup[g] = byGroup[g] or {}
+                        table.insert(byGroup[g], e)
+                    end
+                    for _, g in ipairs(KEEP_GROUPS) do
+                        local sub = byGroup[g.key]
+                        if sub then
+                            local text = ("%d item%s"):format(#sub, #sub == 1 and "" or "s")
+                            if not Header(v.label .. "  ·  " .. g.label, g.color, text, "K_" .. g.key) then Grid(sub) end
+                        end
+                    end
+                else
+                    local closed = Header(v.label, v.color, valueText, k)
+                    if k == "D" and not w.isBank then dHeader = w.headers[usedHeaders] end
+                    if not closed then Grid(list) end
+                end
             end
         end
         -- every special bag (Soul Pouch, Herb Pouch, Enchanting Bag, Quiver, Ammo Pouch...) gets its own section
@@ -1130,6 +1172,7 @@ local function LayoutWindow(w)
     content:SetSize(viewW, math.max(y, 1))
     w.hint:SetShown(frameW >= 430 and not w.actionButton:IsShown() and not (w.isBank and bankLive and atBank))
     w.UpdateScroll()
+    if not w.isBank and ns.PlaceDisenchant then ns.PlaceDisenchant(dHeader) end
 end
 ns.LayoutWindow = LayoutWindow
 
@@ -1469,6 +1512,82 @@ local function UpdateMoveButtons()
     takeOutButton:SetAlpha(t > 0 and 1 or 0.5)
 end
 
+---------------------------------------------------------------------------
+-- Disenchant next: a button on the Disenchant section's header. One click = one item (the game allows no
+-- more), the least valuable first. A secure button: it can't change during combat, so it hides then.
+---------------------------------------------------------------------------
+local DISENCHANT_ID = 13262
+local deButton = FlatButton(UIParent, "Disenchant next", 104, "SecureActionButtonTemplate")
+deButton:RegisterForClicks("AnyUp", "AnyDown")
+deButton:SetAttribute("type", "macro")
+deButton:Hide()
+
+local function KnowsDisenchant()
+    if IsPlayerSpell then return IsPlayerSpell(DISENCHANT_ID) end
+    return IsSpellKnown and IsSpellKnown(DISENCHANT_ID)
+end
+
+local function DisenchantName()
+    if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(DISENCHANT_ID) end
+    return GetSpellInfo and GetSpellInfo(DISENCHANT_ID)
+end
+
+local function NextToDisenchant()
+    local best
+    for _, e in ipairs(entries) do
+        local info = e.info
+        if e.verdict == "D" and info and not info.isLocked then
+            if not best or (e.value or 0) < (best.value or 0) then best = e end
+        end
+    end
+    return best
+end
+
+deButton:SetScript("OnEnter", function(self)
+    self:SetBackdropColor(0.25, 0.21, 0.14, 0.95)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    if self.zBag then
+        GameTooltip:SetBagItem(self.zBag, self.zSlot)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Click to disenchant this item.", 0.4, 0.8, 1)
+    else
+        GameTooltip:SetText("Nothing left to disenchant.", 1, 1, 1)
+    end
+    GameTooltip:Show()
+end)
+
+-- called after each layout of the bags window, with the Disenchant header (or nil)
+function ns.PlaceDisenchant(header)
+    if InCombatLockdown() then return end
+    local e = header and KnowsDisenchant() and NextToDisenchant()
+    local name = e and DisenchantName()
+    if not (e and name) then
+        deButton.zBag, deButton.zSlot = nil, nil
+        deButton:SetAttribute("macrotext", nil)
+        deButton:Hide()
+        return
+    end
+    deButton.zBag, deButton.zSlot = e.bag, e.slot
+    if deButton:GetParent() ~= bagWin.content then deButton:SetParent(bagWin.content) end
+    deButton:SetAttribute("macrotext", ("/cast %s\n/use %d %d"):format(name, e.bag, e.slot))
+    deButton:ClearAllPoints()
+    deButton:SetPoint("RIGHT", header.value, "LEFT", -8, 0)
+    deButton:SetFrameLevel(header:GetFrameLevel() + 2)
+    deButton:Show()
+end
+
+local deEvents = CreateFrame("Frame")
+deEvents:RegisterEvent("PLAYER_REGEN_DISABLED")
+deEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+deEvents:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_DISABLED" then
+        -- out of the bags window, so the window stays free to open and close during combat
+        deButton:Hide()
+        deButton:ClearAllPoints()
+        deButton:SetParent(UIParent)
+    elseif ns.Layout then ns.Layout() end
+end)
+
 local function UpdateBankFooter()
     local w = bankWin
     UpdateBagStrip()
@@ -1771,6 +1890,25 @@ local function AddVerdictLines(tooltip)
             BreakUpLargeNumbers and BreakUpLargeNumbers(sold.gone) or sold.gone, span), 0.6, 0.8, 1, 1, 1, 1)
     elseif price and ns.SalesPending and ns.SalesPending(id) then
         tooltip:AddLine("Sold or expired: scan again later to compare.", 0.5, 0.5, 0.5)
+    end
+    -- how the price moved between your scans (8, 12 and 24 hours)
+    local trend = id and ns.PriceTrend and ns.PriceTrend(id)
+    if trend then
+        local parts = {}
+        for _, wnd in ipairs(trend.windows) do
+            local pct = wnd.pct
+            local color = pct > 0.5 and "|TInterface\\Buttons\\Arrow-Up-Up:12:12|t|cff40ff40" or (pct < -0.5 and "|TInterface\\Buttons\\Arrow-Down-Up:12:12|t|cffff5050" or "|cffcccccc=")
+            parts[#parts + 1] = ("%dh %s%d%%|r"):format(wnd.h, color, math.floor(math.abs(pct) + 0.5))
+        end
+        if #parts > 0 then
+            tooltip:AddDoubleLine("Price", table.concat(parts, "   "), 0.6, 0.8, 1, 1, 1, 1)
+        end
+        if trend.listedFrom then
+            tooltip:AddDoubleLine("Listed 24h", ("%d, now %d"):format(trend.listedFrom, trend.listedTo), 0.6, 0.8, 1, 1, 1, 1)
+        end
+        if trend.gone24 and trend.gone24 > 0 then
+            tooltip:AddDoubleLine("Sold or expired 24h", ("~%d"):format(trend.gone24), 0.6, 0.8, 1, 1, 1, 1)
+        end
     end
     tooltip:AddLine("Alt+click to change the label.", 0.5, 0.5, 0.5)
     tooltip:Show()

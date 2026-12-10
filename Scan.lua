@@ -94,6 +94,15 @@ local function WatchList()
             end
         end
     end
+    -- and what is in your bank (from the copy saved at the banker)
+    local bank = BagsQoLDB and BagsQoLDB.banks and BagsQoLDB.banks[(UnitName("player") or "") .. "-" .. ns.Realm()]
+    for _, s in ipairs(bank and bank.slots or {}) do
+        if s.id and not s.bound then
+            local w = sales[s.id] or {}
+            w.seen = now
+            sales[s.id] = w
+        end
+    end
     local watch = {}
     for id, w in pairs(sales) do
         if now - (w.seen or 0) > WATCH_DAYS * 86400 then
@@ -106,11 +115,20 @@ local function WatchList()
 end
 
 -- after a scan: compare each followed item's auctions with the previous scan
-local function CompareSales(snaps, watch)
+local TREND_HOURS = 48 -- price history kept for the trend
+
+local function CompareSales(snaps, watch, found)
     local sales, now = SalesBook(), time()
     for id in pairs(watch) do
         local w = sales[id]
         if w then
+            -- price history: lowest price and quantity listed at each complete scan
+            local f = found and found[id]
+            w.hist = w.hist or {}
+            table.insert(w.hist, { t = now, p = f and f.p or nil, n = f and f.n or 0 })
+            for i = #w.hist, 1, -1 do
+                if now - w.hist[i].t > TREND_HOURS * 3600 then table.remove(w.hist, i) end
+            end
             local cur = snaps[id] or {}
             if w.snap and w.at and now - w.at <= MAX_GAP then
                 local gone = 0
@@ -148,6 +166,45 @@ function ns.SoldOrExpired(itemID)
         if not first or r.from < first then first = r.from end
     end
     return { gone = gone, days = math.max(0, (time() - first) / 86400), scans = #w.log }
+end
+
+-- How the price moved: { windows = { {h = 8, pct = 12}, ... }, listedFrom, listedTo, gone24 } or nil.
+-- A window shows only when a scan was made close enough to that many hours before the latest one.
+function ns.PriceTrend(itemID)
+    local w = SalesBook()[itemID]
+    local hist = w and w.hist
+    if not hist or #hist < 2 then return nil end
+    local last = hist[#hist]
+    local out = { windows = {} }
+    local function Near(hours)
+        local target, best, bestGap = last.t - hours * 3600, nil, nil
+        for i = 1, #hist - 1 do
+            local h = hist[i]
+            local age = last.t - h.t
+            if age >= hours * 3600 * 0.6 and age <= hours * 3600 * 1.5 then
+                local gap = math.abs(h.t - target)
+                if not bestGap or gap < bestGap then best, bestGap = h, gap end
+            end
+        end
+        return best
+    end
+    for _, hours in ipairs({ 8, 12, 24 }) do
+        local old = Near(hours)
+        if old and old.p and last.p and old.p > 0 then
+            out.windows[#out.windows + 1] = { h = hours, pct = (last.p - old.p) / old.p * 100 }
+        end
+    end
+    local day = Near(24)
+    if day then out.listedFrom, out.listedTo = day.n or 0, last.n or 0 end
+    if w.log then
+        local gone, now = 0, time()
+        for _, r in ipairs(w.log) do
+            if now - r.t <= 24 * 3600 then gone = gone + r.n end
+        end
+        out.gone24 = gone
+    end
+    if #out.windows == 0 and not out.listedFrom then return nil end
+    return out
 end
 
 function ns.CooldownLeft()
@@ -237,7 +294,7 @@ local function Finish(found, rows, snaps, watch)
     -- reading, data still arriving, many fewer rows than last time) would count every auction as gone
     if snaps and watch and count > 0 and not (scan and (scan.closed or scan.partial))
         and rows >= 0.8 * (book.lastRows or 0) then
-        CompareSales(snaps, watch)
+        CompareSales(snaps, watch, found)
     end
     -- items not listed now keep their old price and date, so you can see how old it is
     if count > 0 then book.at, book.lastCount, book.lastRows = now, count, rows end
