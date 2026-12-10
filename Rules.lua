@@ -346,6 +346,50 @@ local function BestPrice(itemID, vendor, count, de, bound)
 end
 
 ---------------------------------------------------------------------------
+-- For the tooltip: vendor, auction and disenchant side by side, for green and blue gear.
+-- Returns nil for anything else. { vendor, ah, ahNet, de, deNet, best, rows = { {id, count, chance, price} },
+-- needSkill, skill, bound }
+---------------------------------------------------------------------------
+function ns.SellOptions(link, bound)
+    if not link then return nil end
+    local name, _, quality, itemLevel, _, _, _, _, _, _, sellPrice, classID, _, bindType = GetInfo(link)
+    if not name or not (classID == 2 or classID == 4) or not (quality == 2 or quality == 3) or not itemLevel then
+        return nil
+    end
+    if not ctx.skills then ns.BeginScan() end
+    local itemID = tonumber(link:match("item:(%d+)"))
+    bound = bound or bindType == 1
+    local out = { vendor = sellPrice or 0, bound = bound }
+    out.ah = (not bound) and itemID and ns.AuctionPrice(itemID) or nil
+    out.ahNet = out.ah and out.ah * AUCTION_FACTOR or nil
+
+    local band
+    for _, b in ipairs(DE_BANDS) do
+        if itemLevel <= b[1] then band = b break end
+    end
+    local skill = ctx.skills and ctx.skills["Enchanting"]
+    if band and skill then
+        out.skill, out.needSkill = skill, band[7]
+        local dustP, essP, shardP
+        if quality == 3 then dustP, essP, shardP = 0, 0, 1
+        elseif classID == 2 then dustP, essP, shardP = 0.20, 0.75, 0.05
+        else dustP, essP, shardP = 0.75, 0.20, 0.05 end
+        out.rows = {}
+        if dustP > 0 then table.insert(out.rows, { id = band[2], count = band[3], chance = dustP, price = ns.AuctionPrice(band[2]) }) end
+        if essP > 0 then table.insert(out.rows, { id = band[4], count = band[5], chance = essP, price = ns.AuctionPrice(band[4]) }) end
+        table.insert(out.rows, { id = band[6], count = 1, chance = shardP, price = ns.AuctionPrice(band[6]) })
+        if skill >= band[7] then
+            out.de = DisenchantValue(quality, itemLevel, classID)
+            out.deNet = out.de and out.de / 1.15 or nil
+        end
+    end
+    if ns.HasPrices() and itemID then
+        out.best = BestPrice(itemID, out.vendor, 1, out.de, bound)
+    end
+    return out
+end
+
+---------------------------------------------------------------------------
 -- The verdict of one bag slot
 -- info: C_Container item info; quest: true when the game marks it as a quest item
 ---------------------------------------------------------------------------

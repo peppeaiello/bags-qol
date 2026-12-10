@@ -426,6 +426,8 @@ local OPTION_LIST = {
       tip = "When you open a merchant, every item in the Sell section is sold for you. Blue and better items are never sold unless you marked them Sell yourself." },
     { key = "hideCounts", invert = true, label = "Item counts of all your characters",
       tip = "Item tooltips show how many you have in your bags and bank, and on your other characters. A character is counted after it opens its bags (and its bank) once with Bags QoL." },
+    { key = "hideSellLines", invert = true, label = "Vendor, auction and disenchant in tooltips",
+      tip = "On green and blue gear: what disenchanting gives, the vendor, auction and disenchant value, and which pays most." },
     { key = "keepOneGroup", invert = true, label = "Split Keep into groups",
       tip = "Keep is shown as Gear, Consumables, Materials and Other, each with its own +/-. Turn it off for one Keep section." },
     { key = "blizzBank", invert = true, label = "Use Bags QoL for the bank",
@@ -1967,17 +1969,83 @@ local function AddOwnedLines(tooltip, data)
     tooltip:Show()
 end
 
+---------------------------------------------------------------------------
+-- Tooltip, green and blue gear: what disenchanting gives, and vendor vs auction vs disenchant, with the best.
+---------------------------------------------------------------------------
+local BEST_TEXT = { S = "Vendor", A = "Auction", D = "Disenchant" }
+
+local function MatName(id)
+    local n = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or (GetItemInfo and GetItemInfo(id))
+    if not n and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+    return n or ("item " .. id)
+end
+
+local function AddSellLines(tooltip)
+    if not db or db.hideSellLines or not ns.SellOptions then return end
+    local _, link = tooltip:GetItem()
+    local owner = tooltip:GetOwner()
+    local e = owner and owner.zEntry
+    local o = ns.SellOptions(link, e and e.info and e.info.isBound)
+    if not o then return end
+    local M = ns.Money
+    tooltip:AddLine(" ")
+    -- disenchant materials
+    if o.rows then
+        if o.skill < o.needSkill then
+            tooltip:AddLine(("Disenchant: needs Enchanting %d (you have %d)"):format(o.needSkill, o.skill), 0.6, 0.6, 0.6)
+        else
+            tooltip:AddLine("Disenchant gives", 0.70, 0.45, 1)
+            for _, r in ipairs(o.rows) do
+                local count = r.count == math.floor(r.count) and tostring(r.count) or ("~" .. r.count)
+                tooltip:AddDoubleLine(("  %s %s  (%d%%)"):format(count, MatName(r.id), math.floor(r.chance * 100 + 0.5)),
+                    r.price and (M(r.price) .. " each") or "no price", 0.85, 0.85, 0.85, 1, 1, 1)
+            end
+        end
+    end
+    -- the three choices, per item
+    tooltip:AddDoubleLine("Vendor", M(o.vendor), 0.8, 0.8, 0.8, 1, 1, 1)
+    if o.bound then
+        tooltip:AddDoubleLine("Auction", "soulbound", 0.8, 0.8, 0.8, 0.6, 0.6, 0.6)
+    else
+        tooltip:AddDoubleLine("Auction (after cut)", o.ahNet and ("~" .. M(o.ahNet)) or "no price", 0.8, 0.8, 0.8, 1, 1, 1)
+    end
+    if o.deNet then
+        tooltip:AddDoubleLine("Disenchant", "~" .. M(o.deNet), 0.8, 0.8, 0.8, 1, 1, 1)
+    end
+    if o.best and BEST_TEXT[o.best] then
+        local values = { S = o.vendor, A = o.ahNet, D = o.deNet }
+        local bestV, second = values[o.best] or 0, 0
+        for k, v in pairs(values) do
+            if k ~= o.best and v and v > second then second = v end
+        end
+        local gain = bestV - second
+        tooltip:AddDoubleLine("Best: " .. BEST_TEXT[o.best], gain > 0 and ("+" .. M(gain)) or "", 0.25, 1, 0.25, 0.25, 1, 0.25)
+    elseif not (ns.HasPrices and ns.HasPrices()) then
+        tooltip:AddLine("Scan the auction house to compare prices.", 0.6, 0.6, 0.6)
+    end
+    tooltip:Show()
+end
+
 if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
         if tooltip == GameTooltip then AddVerdictLines(tooltip) end -- (through the variable: /qb perf can time it)
-        if tooltip == GameTooltip or tooltip == ItemRefTooltip then AddOwnedLines(tooltip, data) end
+        if tooltip == GameTooltip or tooltip == ItemRefTooltip then
+            AddSellLines(tooltip)
+            AddOwnedLines(tooltip, data)
+        end
     end)
 else
     GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
         AddVerdictLines(tooltip)
+        AddSellLines(tooltip)
         AddOwnedLines(tooltip)
     end)
-    if ItemRefTooltip then ItemRefTooltip:HookScript("OnTooltipSetItem", AddOwnedLines) end
+    if ItemRefTooltip then
+        ItemRefTooltip:HookScript("OnTooltipSetItem", function(tooltip)
+            AddSellLines(tooltip)
+            AddOwnedLines(tooltip)
+        end)
+    end
 end
 
 ---------------------------------------------------------------------------

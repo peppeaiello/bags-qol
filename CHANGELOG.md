@@ -11,6 +11,7 @@
 - Price trend in the tooltip: how the lowest price moved in 8, 12 and 24 hours, and how many are listed (from your scans; bank items are followed too).
 - Keep is split into Gear, Consumables, Materials and Other (Options can turn it off).
 - Disenchant next: a button on the Disenchant section disenchants the least valuable item, one per click.
+- Tooltip on green and blue gear: what disenchanting gives, vendor vs auction vs disenchant, and which pays most.
 - /qb bank opens the bank, /qb reset puts both windows back.
 
 ## 1.2.0
