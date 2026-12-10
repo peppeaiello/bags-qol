@@ -1128,7 +1128,7 @@ local function LayoutWindow(w)
     local frameH = db[w.hKey] or math.min(math.max(y, SIZE) + HEADER + FOOTER, math.floor(UIParent:GetHeight() * 0.8))
     w.f:SetSize(frameW, frameH)
     content:SetSize(viewW, math.max(y, 1))
-    w.hint:SetShown(frameW >= 430 and not w.actionButton:IsShown())
+    w.hint:SetShown(frameW >= 430 and not w.actionButton:IsShown() and not (w.isBank and bankLive and atBank))
     w.UpdateScroll()
 end
 ns.LayoutWindow = LayoutWindow
@@ -1364,9 +1364,115 @@ stripButton:SetScript("OnClick", function()
     UpdateBagStrip()
 end)
 
+---------------------------------------------------------------------------
+-- At the banker: Deposit materials (bags -> bank) and Take to sell (bank -> bags).
+-- Items move a few at a time (the server drops moves sent too fast), each only if its slot still
+-- holds the same item, and never more than the free slots on the other side.
+---------------------------------------------------------------------------
+local MOVE_STEP, MOVE_PAUSE = 8, 0.25
+local ItemClass = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
+local moving = false
+
+local function MoveSlot(e)
+    local cur = SlotInfo(e.bag, e.slot)
+    if not (cur and e.info and cur.itemID == e.info.itemID and not cur.isLocked) then return false end
+    if C and C.UseContainerItem and USES_TABS and BANK_TYPE then
+        C.UseContainerItem(e.bag, e.slot, nil, BANK_TYPE)
+    else
+        UseSlot(e.bag, e.slot)
+    end
+    return true
+end
+
+local function MoveList(list, done)
+    if moving or #list == 0 then return end
+    moving = true
+    local i, moved = 1, 0
+    local function Step()
+        if not atBank then moving = false return end
+        for _ = 1, MOVE_STEP do
+            local e = list[i]
+            if not e then break end
+            if MoveSlot(e) then moved = moved + 1 end
+            i = i + 1
+        end
+        if list[i] then
+            C_Timer.After(MOVE_PAUSE, Step)
+        else
+            moving = false
+            done(moved)
+        end
+    end
+    Step()
+end
+
+-- materials your professions (or your other characters') use: Keep, trade goods, in normal bags
+local function DepositList()
+    local list = {}
+    for _, e in ipairs(entries) do
+        local info = e.info
+        if info and not e.special and e.verdict == "K" and not info.isLocked then
+            local classID = ItemClass and select(6, ItemClass(info.itemID))
+            if classID == 7 then list[#list + 1] = e end
+        end
+    end
+    local free = FreeCount(bankEntries)
+    while #list > free do table.remove(list) end
+    return list
+end
+
+-- what the bank holds to sell: Auction and Sell
+local function TakeOutList()
+    local list = {}
+    for _, e in ipairs(bankEntries) do
+        local info = e.info
+        if info and not e.ghost and (e.verdict == "A" or e.verdict == "S") and not info.isLocked then
+            list[#list + 1] = e
+        end
+    end
+    local free = FreeCount(entries)
+    while #list > free do table.remove(list) end
+    return list
+end
+
+local depositButton = FlatButton(bankWin.f, "Deposit materials", 112)
+depositButton:SetPoint("BOTTOMLEFT", PAD, 8)
+depositButton:Hide()
+depositButton:SetScript("OnClick", function()
+    MoveList(DepositList(), function(n)
+        print(("|cffd4a84bBags QoL|r: %d material%s put in the bank."):format(n, n == 1 and "" or "s"))
+    end)
+end)
+
+local takeOutButton = FlatButton(bankWin.f, "Take to sell", 86)
+takeOutButton:SetPoint("LEFT", depositButton, "RIGHT", 4, 0)
+takeOutButton:Hide()
+takeOutButton:SetScript("OnClick", function()
+    MoveList(TakeOutList(), function(n)
+        print(("|cffd4a84bBags QoL|r: %d item%s to sell taken out of the bank."):format(n, n == 1 and "" or "s"))
+    end)
+end)
+
+local function UpdateMoveButtons()
+    local live = bankLive and atBank
+    depositButton:SetShown(live)
+    takeOutButton:SetShown(live)
+    if not live then return end
+    local d, t = #DepositList(), #TakeOutList()
+    depositButton.tip = d > 0
+        and ("Put in the bank the %d material%s that your professions use (Keep, trade goods)."):format(d, d == 1 and "" or "s")
+        or "No materials to put in the bank (or the bank is full)."
+    takeOutButton.tip = t > 0
+        and ("Take out of the bank the %d item%s marked Auction or Sell, to sell them."):format(t, t == 1 and "" or "s")
+        or "Nothing to sell in the bank (or your bags are full)."
+    depositButton:SetAlpha(d > 0 and 1 or 0.5)
+    takeOutButton:SetAlpha(t > 0 and 1 or 0.5)
+end
+
 local function UpdateBankFooter()
     local w = bankWin
     UpdateBagStrip()
+    UpdateMoveButtons()
     w.money:SetText("")
     local free, total = FreeCount(bankEntries)
     local saved = SavedBank()
@@ -1389,7 +1495,7 @@ local function UpdateBankFooter()
         w.hint:Hide()
     else
         buy:Hide()
-        w.hint:SetShown(w.f:GetWidth() >= 430)
+        w.hint:SetShown(w.f:GetWidth() >= 430 and not depositButton:IsShown())
     end
 end
 

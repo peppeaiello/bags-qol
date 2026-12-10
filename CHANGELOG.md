@@ -7,6 +7,7 @@
 - Bank bag slots row: see the bags in your bank, swap them for bigger ones, buy new bag slots.
 - Option to use the game's bank window instead.
 - Item tooltips show how many you have in your bags and bank, and on your other characters (Options can turn it off).
+- At the banker: Deposit materials puts the trade goods your professions use in the bank; Take to sell takes out what is marked Auction or Sell.
 - /qb bank opens the bank, /qb reset puts both windows back.
 
 ## 1.2.0
