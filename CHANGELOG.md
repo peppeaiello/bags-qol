@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+- New bank window, with its own place and size. At the banker it opens next to your bags; right-click moves items between them.
+- Bank button in the bags window: see your bank anywhere (what was there at your last visit).
+- Your bank is sorted into the same sections (Keep, Quest, Auction, Disenchant, Sell), with search and sort.
+- Bank bag slots row: see the bags in your bank, swap them for bigger ones, buy new bag slots.
+- Option to use the game's bank window instead.
+- /qb bank opens the bank, /qb reset puts both windows back.
+
 ## 1.2.0
 - New name: Bags QoL (was QoL Bag).
 - New items glow until you hover them.

@@ -15,10 +15,12 @@ Made for **World of Warcraft: Forever**.
 - **Loot everything at once**, with or without Shift (optional).
 - **Alt+click** an item to set its label by hand.
 - Collapsible sections, search, sort, special bags (soul bags and others) in their own sections.
+- **Bank window**: your bank sorted the same way, next to your bags at the banker, and viewable anywhere with the Bank button. Swap and buy bank bag slots.
 
 ## Commands
 - `/qb` or `/bagsqol` opens and closes the bags
-- `/qb reset` moves the window back
+- `/qb bank` opens the bank
+- `/qb reset` moves the windows back
 - `/qb clear` removes the labels you set by hand
 - `/qb perf` measures what takes time
 

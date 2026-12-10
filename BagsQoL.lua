@@ -1,4 +1,4 @@
--- Bags QoL: one bag window, items in sections (Keep, Quest, Auction, Disenchant, Sell).
+-- Bags QoL: one bag window and one bank window, items in sections (Keep, Quest, Auction, Disenchant, Sell).
 local ADDON, ns = ...
 
 local C = C_Container
@@ -13,6 +13,7 @@ local SECTION = 22
 local SELL_BATCH = 12 -- a merchant can buy back only the last 12
 
 local db -- BagsQoLCharDB
+local atBank = false -- talking to a banker: the bank can be read and changed
 
 ---------------------------------------------------------------------------
 -- Game API wrappers (C_Container on new clients, old globals otherwise)
@@ -58,64 +59,63 @@ end
 
 local SortBagsFn = (C and C.SortBags) or _G.SortBags
 
+-- The bank's containers. This client uses bank tabs (containers 6-11); older ones use the bank (-1)
+-- plus bank bags (and a reagent bank). Their numbers are read from the game.
+local BI = (Enum and Enum.BagIndex) or {}
+local BANK_ID = BI.Bank or BANK_CONTAINER or -1
+local BANK_TYPE = Enum and Enum.BankType and Enum.BankType.Character
+local USES_TABS = BI.CharacterBankTab_1 ~= nil
+
+local function BankBags()
+    local list = {}
+    if USES_TABS then
+        for i = 1, 6 do
+            local id = BI["CharacterBankTab_" .. i]
+            if id then list[#list + 1] = id end
+        end
+        return list
+    end
+    list[1] = BANK_ID
+    for i = 1, (NUM_BANKBAGSLOTS or 7) do
+        list[#list + 1] = BI["BankBag_" .. i] or (NUM_BAGS + i)
+    end
+    local reagent = BI.Reagentbank or REAGENTBANK_CONTAINER
+    if reagent and (not IsReagentBankUnlocked or IsReagentBankUnlocked()) then
+        list[#list + 1] = reagent
+    end
+    return list
+end
+ns.BankBags = BankBags
+
+local isBankBag = {}
+for _, bag in ipairs(BankBags()) do isBankBag[bag] = true end
+if BI.Reagentbank then isBankBag[BI.Reagentbank] = true end
+
+-- the equipment slot that holds the bag of a bank container (nil for the bank itself)
+local ToInv = (C and C.ContainerIDToInventoryID) or _G.ContainerIDToInventoryID
+local function BagInvSlot(bag)
+    if not ToInv or bag == BANK_ID or bag == BankBags()[1] then return nil end
+    local ok, inv = pcall(ToInv, bag)
+    if ok and type(inv) == "number" and inv > 0 then return inv end
+    return nil
+end
+
+local CloseBank = (C_Bank and C_Bank.CloseBankFrame) or _G.CloseBankFrame
+
+local function SortBank()
+    if C and C.SortBank and BANK_TYPE then
+        C.SortBank(BANK_TYPE)
+    else
+        local fn = (C and C.SortBankBags) or _G.SortBankBags
+        if fn then fn() end
+    end
+end
+
 ---------------------------------------------------------------------------
--- Main window
+-- Small flat buttons
 ---------------------------------------------------------------------------
-local f = CreateFrame("Frame", "BagsQoLFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
-f:Hide()
-f:SetFrameStrata("HIGH")
-f:SetToplevel(true)
-f:SetClampedToScreen(true)
-f:SetMovable(true)
-f:EnableMouse(true)
-f:RegisterForDrag("LeftButton")
-f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-f:SetBackdropColor(0.05, 0.05, 0.07, 0.95)
-f:SetBackdropBorderColor(0.60, 0.48, 0.25, 0.9)
-tinsert(UISpecialFrames, "BagsQoLFrame")
-
--- header band
-local band = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-band:SetPoint("TOPLEFT", 1, -1)
-band:SetPoint("TOPRIGHT", -1, -1)
-band:SetHeight(HEADER - 8)
-band:SetTexture("Interface\\Buttons\\WHITE8X8")
-band:SetVertexColor(0.12, 0.10, 0.08, 0.9)
-local line = f:CreateTexture(nil, "BORDER")
-line:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
-line:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
-line:SetHeight(1)
-line:SetTexture("Interface\\Buttons\\WHITE8X8")
-line:SetVertexColor(0.60, 0.48, 0.25, 0.6)
-
-local icon = f:CreateTexture(nil, "ARTWORK")
-icon:SetSize(34, 34)
-icon:SetPoint("TOPLEFT", 10, -10)
-icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
-icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, -1)
-title:SetText("Bags QoL")
-
-local subtitle = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
-subtitle:SetTextColor(0.75, 0.75, 0.75)
-
-local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-close:SetPoint("TOPRIGHT", 2, 2)
-
-f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-f:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    local point, _, rel, x, y = self:GetPoint()
-    db.pos = { point, rel, x, y }
-end)
--- (the corner grip that resizes the window is made with the footer, below)
-
--- small flat button
-local function FlatButton(text, width)
-    local b = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+local function FlatButton(parent, text, width)
+    local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate")
     b:SetSize(width, 20)
     b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
     b:SetBackdropColor(0.15, 0.13, 0.10, 0.95)
@@ -132,33 +132,279 @@ local function FlatButton(text, width)
         end
     end)
     b:SetScript("OnLeave", function(self)
-        self:SetBackdropColor(0.15, 0.13, 0.10, 0.95)
+        if self.active then self:SetBackdropColor(0.32, 0.26, 0.15, 0.95) else self:SetBackdropColor(0.15, 0.13, 0.10, 0.95) end
         GameTooltip:Hide()
     end)
     return b
 end
 
-local viewButton = FlatButton("Sections", 70)
-viewButton:SetPoint("TOPRIGHT", -30, -10)
-viewButton.tip = "Switch between sections and the plain bag order."
+-- a toggle button: brighter, with gold text, while what it opens is shown
+local function SetActive(b, on)
+    b.active = on
+    if on then
+        b:SetBackdropColor(0.32, 0.26, 0.15, 0.95)
+        b.text:SetTextColor(1, 0.82, 0.25)
+    else
+        b:SetBackdropColor(0.15, 0.13, 0.10, 0.95)
+        b.text:SetTextColor(0.85, 0.85, 0.85)
+    end
+end
 
-local sortButton
-if SortBagsFn then
-    sortButton = FlatButton("Sort", 50)
-    sortButton:SetPoint("RIGHT", viewButton, "LEFT", -4, 0)
-    sortButton.tip = "Let the game tidy your bags."
-    sortButton:SetScript("OnClick", function()
-        PlaySound(SOUNDKIT and SOUNDKIT.UI_BAG_SORTING_01 or 852)
-        SortBagsFn()
-    end)
+local function CursorUI()
+    local x, y = GetCursorPosition()
+    local s = UIParent:GetEffectiveScale()
+    return x / s, y / s
 end
 
 ---------------------------------------------------------------------------
--- Options menu: a small panel under the header with on/off switches
+-- A window: the bags one and the bank one are built the same way.
+-- Each remembers its own place (db.pos / db.bankPos) and size (db.width... / db.bankWidth...).
 ---------------------------------------------------------------------------
-local optionsButton = FlatButton("Options", 60)
-optionsButton:SetPoint("RIGHT", sortButton or viewButton, "LEFT", -4, 0)
+local MIN_W, MIN_H = 330, 220
+local SCROLLBAR = 8 -- room on the right for the scroll bar
+
+local function NewWindow(kind)
+    local w = { kind = kind, isBank = kind == "bank", headers = {}, ghosts = {} }
+    w.posKey = w.isBank and "bankPos" or "pos"
+    w.wKey = w.isBank and "bankWidth" or "width"
+    w.hKey = w.isBank and "bankHeight" or "height"
+    local name = w.isBank and "BagsQoLBankFrame" or "BagsQoLFrame"
+
+    local f = CreateFrame("Frame", name, UIParent, BackdropTemplateMixin and "BackdropTemplate")
+    w.f = f
+    f.w = w
+    f:Hide()
+    f:SetFrameStrata("HIGH")
+    f:SetToplevel(true)
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    f:SetBackdropColor(0.05, 0.05, 0.07, 0.95)
+    f:SetBackdropBorderColor(0.60, 0.48, 0.25, 0.9)
+    tinsert(UISpecialFrames, name)
+
+    -- header band
+    local band = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    band:SetPoint("TOPLEFT", 1, -1)
+    band:SetPoint("TOPRIGHT", -1, -1)
+    band:SetHeight(HEADER - 8)
+    band:SetTexture("Interface\\Buttons\\WHITE8X8")
+    band:SetVertexColor(0.12, 0.10, 0.08, 0.9)
+    local line = f:CreateTexture(nil, "BORDER")
+    line:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
+    line:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
+    line:SetHeight(1)
+    line:SetTexture("Interface\\Buttons\\WHITE8X8")
+    line:SetVertexColor(0.60, 0.48, 0.25, 0.6)
+
+    local icon = f:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(34, 34)
+    icon:SetPoint("TOPLEFT", 10, -10)
+    icon:SetTexture(w.isBank and "Interface\\Icons\\INV_Box_02" or "Interface\\Icons\\INV_Misc_Bag_08")
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, -1)
+    title:SetText(w.isBank and "Bank" or "Bags QoL")
+
+    w.subtitle = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    w.subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
+    w.subtitle:SetTextColor(0.75, 0.75, 0.75)
+
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", 2, 2)
+
+    local function SavePosition()
+        local point, _, rel, x, y = f:GetPoint()
+        db[w.posKey] = { point, rel, x, y }
+    end
+    w.SavePosition = SavePosition
+
+    f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        SavePosition()
+    end)
+
+    w.viewButton = FlatButton(f, "Sections", 70)
+    w.viewButton:SetPoint("TOPRIGHT", -30, -10)
+    w.viewButton.tip = "Switch between sections and the plain bag order."
+
+    local sortable = w.isBank and true or SortBagsFn
+    if sortable then
+        w.sortButton = FlatButton(f, "Sort", 50)
+        w.sortButton:SetPoint("RIGHT", w.viewButton, "LEFT", -4, 0)
+        w.sortButton.tip = w.isBank and "Let the game tidy your bank." or "Let the game tidy your bags."
+        w.sortButton:SetScript("OnClick", function()
+            PlaySound(SOUNDKIT and SOUNDKIT.UI_BAG_SORTING_01 or 852)
+            if w.isBank then SortBank() else SortBagsFn() end
+        end)
+    end
+
+    -- search box
+    local search = CreateFrame("EditBox", name .. "Search", f, "InputBoxTemplate")
+    w.search = search
+    search:SetSize(140, 18)
+    search:SetPoint("TOPRIGHT", -34, -36)
+    search:SetAutoFocus(false)
+    w.searchHint = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    w.searchHint:SetPoint("LEFT", 2, 0)
+    w.searchHint:SetText("Search...")
+    search:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+
+    -- footer
+    w.money = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    w.money:SetPoint("BOTTOMLEFT", PAD + 16, 11)
+
+    -- the bank's resize corner is bottom right: the footer text and button move left to make room
+    local rightPad = w.isBank and PAD + 16 or PAD
+
+    w.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    w.hint:SetPoint("BOTTOMRIGHT", -rightPad, 12)
+    w.hint:SetText("Alt+click an item to change its label")
+
+    w.actionButton = FlatButton(f, "", 140) -- Sell all (bags) or Buy bank tab (bank)
+    w.actionButton:SetPoint("BOTTOMRIGHT", -rightPad, 8)
+    w.actionButton:Hide()
+
+    -- Corner grip: drag it to make the window wider/narrower and taller/shorter.
+    -- The items rearrange to the width; when they don't fit in the height, the mouse wheel scrolls them.
+    -- Bags: grip bottom left, the top-right corner stays. Bank: grip bottom right, the top-left corner stays.
+    local fromLeft = not w.isBank
+    local grip = CreateFrame("Button", nil, f)
+    w.grip = grip
+    grip:SetSize(16, 16)
+    if fromLeft then grip:SetPoint("BOTTOMLEFT", 3, 3) else grip:SetPoint("BOTTOMRIGHT", -3, 3) end
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    -- the game's grip points to the bottom right: mirror it on the left
+    if fromLeft then
+        for _, tex in ipairs({ grip:GetNormalTexture(), grip:GetHighlightTexture(), grip:GetPushedTexture() }) do
+            tex:SetTexCoord(1, 0, 0, 1)
+        end
+    end
+    grip:SetScript("OnMouseDown", function(self)
+        -- pin the window by its top corner on the other side
+        self.left, self.right, self.top = f:GetLeft(), f:GetRight(), f:GetTop()
+        f:ClearAllPoints()
+        if fromLeft then
+            f:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", self.right, self.top)
+        else
+            f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", self.left, self.top)
+        end
+        self:SetScript("OnUpdate", function(g)
+            -- the button was released outside the grip, or the window closed: stop
+            if not IsMouseButtonDown("LeftButton") then
+                g:SetScript("OnUpdate", nil)
+                SavePosition()
+                return
+            end
+            local x, y = CursorUI()
+            local wanted = fromLeft and (g.right - x) or (x - g.left)
+            local width = math.floor(math.max(MIN_W, math.min(UIParent:GetWidth(), wanted)))
+            local height = math.floor(math.max(MIN_H, math.min(UIParent:GetHeight(), g.top - y)))
+            if width ~= db[w.wKey] or height ~= db[w.hKey] then
+                db[w.wKey], db[w.hKey] = width, height
+                ns.LayoutWindow(w)
+            end
+        end)
+    end)
+    grip:SetScript("OnMouseUp", function(self)
+        self:SetScript("OnUpdate", nil)
+        SavePosition()
+    end)
+    grip:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Drag to resize the window.", 1, 1, 1)
+        GameTooltip:AddLine("The items rearrange to fit. Use the mouse wheel to scroll.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- the area that holds sections and items: it scrolls with the mouse wheel when the window is too short
+    local scroll = CreateFrame("ScrollFrame", nil, f)
+    w.scroll = scroll
+    scroll:SetPoint("TOPLEFT", PAD, -HEADER)
+    scroll:SetPoint("BOTTOMRIGHT", -PAD - SCROLLBAR, FOOTER)
+    local content = CreateFrame("Frame", nil, scroll)
+    w.content = content
+    content:SetSize(1, 1)
+    scroll:SetScrollChild(content)
+
+    -- a thin scroll bar on the right
+    local track = f:CreateTexture(nil, "ARTWORK")
+    track:SetPoint("TOPRIGHT", -PAD + 2, -HEADER)
+    track:SetPoint("BOTTOMRIGHT", -PAD + 2, FOOTER)
+    track:SetWidth(4)
+    track:SetTexture("Interface\\Buttons\\WHITE8X8")
+    track:SetVertexColor(1, 1, 1, 0.06)
+    local thumb = f:CreateTexture(nil, "OVERLAY")
+    thumb:SetWidth(4)
+    thumb:SetTexture("Interface\\Buttons\\WHITE8X8")
+    thumb:SetVertexColor(0.60, 0.48, 0.25, 0.8)
+
+    function w.UpdateScroll()
+        local viewH = scroll:GetHeight()
+        local contentH = content:GetHeight()
+        local maxScroll = math.max(0, contentH - viewH)
+        local cur = math.min(scroll:GetVerticalScroll(), maxScroll)
+        scroll:SetVerticalScroll(cur)
+        if maxScroll <= 0 or viewH <= 0 then
+            track:Hide() thumb:Hide()
+            return
+        end
+        local trackH = track:GetHeight()
+        local thumbH = math.max(20, trackH * viewH / contentH)
+        thumb:SetHeight(thumbH)
+        thumb:ClearAllPoints()
+        thumb:SetPoint("TOP", track, "TOP", 0, -(trackH - thumbH) * cur / maxScroll)
+        track:Show() thumb:Show()
+    end
+
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local maxScroll = math.max(0, content:GetHeight() - self:GetHeight())
+        local new = self:GetVerticalScroll() - delta * (SIZE + GAP) * 2
+        self:SetVerticalScroll(math.max(0, math.min(maxScroll, new)))
+        w.UpdateScroll()
+    end)
+
+    -- room for a row under the header (the bank's bag slots): the item area moves down
+    function w.SetTopRow(height)
+        local top = -HEADER - (height or 0)
+        scroll:SetPoint("TOPLEFT", PAD, top)
+        track:SetPoint("TOPRIGHT", -PAD + 2, top)
+        w.UpdateScroll()
+    end
+
+    if w.isBank then
+        -- shown when there is nothing to show yet
+        w.emptyNote = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+        w.emptyNote:SetPoint("TOP", 0, -HEADER - 30)
+        w.emptyNote:SetWidth(300)
+        w.emptyNote:Hide()
+    end
+    return w
+end
+
+local bagWin = NewWindow("bags")
+local bankWin = NewWindow("bank")
+local f = bagWin.f -- the bags window (most of the code below is about it)
+
+---------------------------------------------------------------------------
+-- Bags window only: Options menu and the Bank button
+---------------------------------------------------------------------------
+local optionsButton = FlatButton(f, "Options", 60)
+optionsButton:SetPoint("RIGHT", bagWin.sortButton or bagWin.viewButton, "LEFT", -4, 0)
 optionsButton.tip = "Bags QoL options."
+
+local bankButton = FlatButton(f, "Bank", 46)
+bankButton:SetPoint("RIGHT", bagWin.search, "LEFT", -10, 0)
+bankButton.tip = "Open your bank. Away from the banker it shows what was there at your last visit."
 
 local options = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
 options:SetFrameLevel(f:GetFrameLevel() + 20)
@@ -176,12 +422,15 @@ local OPTION_LIST = {
       tip = "When a loot window opens, everything is picked up right away, whether you hold Shift or not. Items that ask for confirmation (bind on pickup) still ask. Locked items (group loot rolls) are left alone." },
     { key = "autoSellAll", label = "Auto-sell everything in Sell",
       tip = "When you open a merchant, every item in the Sell section is sold for you. Blue and better items are never sold unless you marked them Sell yourself." },
+    { key = "blizzBank", invert = true, label = "Use Bags QoL for the bank",
+      tip = "At the banker, your bank opens in the Bags QoL bank window. Turn it off to use the game's bank window (for example to change the settings of your bank tabs)." },
 }
 
 local switches = {}
 local function UpdateSwitches()
     for _, sw in ipairs(switches) do
         local on = db and db[sw.key] and true or false
+        if sw.invert then on = not on end
         sw.fill:SetShown(on)
         sw.label:SetTextColor(on and 1 or 0.75, on and 1 or 0.75, on and 1 or 0.75)
     end
@@ -214,6 +463,7 @@ for i, opt in ipairs(OPTION_LIST) do
         db[opt.key] = not db[opt.key] or nil
         PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
         UpdateSwitches()
+        if opt.key == "blizzBank" and ns.ApplyBankChoice then ns.ApplyBankChoice() end
     end)
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -222,7 +472,7 @@ for i, opt in ipairs(OPTION_LIST) do
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    switches[#switches + 1] = { key = opt.key, fill = fill, label = label }
+    switches[#switches + 1] = { key = opt.key, invert = opt.invert, fill = fill, label = label }
 end
 options:SetSize(270, 16 + #OPTION_LIST * 22)
 
@@ -232,143 +482,13 @@ optionsButton:SetScript("OnClick", function()
 end)
 f:HookScript("OnHide", function() options:Hide() end)
 
--- search box
-local search = CreateFrame("EditBox", "BagsQoLSearch", f, "InputBoxTemplate")
-search:SetSize(150, 18)
-search:SetPoint("TOPRIGHT", -34, -36)
-search:SetAutoFocus(false)
-local searchHint = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-searchHint:SetPoint("LEFT", 2, 0)
-searchHint:SetText("Search...")
-search:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() end)
-search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-
--- footer: money and Sell all
-local money = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-money:SetPoint("BOTTOMLEFT", PAD + 16, 11)
-
--- Corner grip (bottom left): drag it to make the window wider/narrower and taller/shorter.
--- The items rearrange to the width; when they don't fit in the height, the mouse wheel scrolls them.
--- The top-right corner stays where it is.
-local MIN_W, MIN_H = 330, 220
-local SCROLLBAR = 8 -- room on the right for the scroll bar
-local grip = CreateFrame("Button", nil, f)
-grip:SetSize(16, 16)
-grip:SetPoint("BOTTOMLEFT", 3, 3)
-grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
-grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
--- the game's grip points to the bottom right: mirror it
-for _, tex in ipairs({ grip:GetNormalTexture(), grip:GetHighlightTexture(), grip:GetPushedTexture() }) do
-    tex:SetTexCoord(1, 0, 0, 1)
-end
-
-local function SavePosition()
-    local point, _, rel, x, y = f:GetPoint()
-    db.pos = { point, rel, x, y }
-end
-
-local function CursorUI()
-    local x, y = GetCursorPosition()
-    local s = UIParent:GetEffectiveScale()
-    return x / s, y / s
-end
-
-grip:SetScript("OnMouseDown", function(self)
-    -- pin the window by its top-right corner
-    self.right, self.top = f:GetRight(), f:GetTop()
-    f:ClearAllPoints()
-    f:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", self.right, self.top)
-    self:SetScript("OnUpdate", function(g)
-        -- the button was released outside the grip, or the window closed: stop
-        if not IsMouseButtonDown("LeftButton") then
-            g:SetScript("OnUpdate", nil)
-            SavePosition()
-            return
-        end
-        local x, y = CursorUI()
-        local w = math.floor(math.max(MIN_W, math.min(UIParent:GetWidth(), g.right - x)))
-        local h = math.floor(math.max(MIN_H, math.min(UIParent:GetHeight(), g.top - y)))
-        if w ~= db.width or h ~= db.height then
-            db.width, db.height = w, h
-            ns.Layout()
-        end
-    end)
-end)
-grip:SetScript("OnMouseUp", function(self)
-    self:SetScript("OnUpdate", nil)
-    SavePosition()
-end)
-grip:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText("Drag to resize the window.", 1, 1, 1)
-    GameTooltip:AddLine("The items rearrange to fit. Use the mouse wheel to scroll.", 0.8, 0.8, 0.8, true)
-    GameTooltip:Show()
-end)
-grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
-local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-hint:SetPoint("BOTTOMRIGHT", -PAD, 12)
-hint:SetText("Alt+click an item to change its label")
-
-local sellButton = FlatButton("Sell all", 140)
-sellButton:SetPoint("BOTTOMRIGHT", -PAD, 8)
-sellButton:Hide()
-
--- the area that holds sections and items: it scrolls with the mouse wheel when the window is too short
-local scroll = CreateFrame("ScrollFrame", nil, f)
-scroll:SetPoint("TOPLEFT", PAD, -HEADER)
-scroll:SetPoint("BOTTOMRIGHT", -PAD - SCROLLBAR, FOOTER)
-local content = CreateFrame("Frame", nil, scroll)
-content:SetSize(1, 1)
-scroll:SetScrollChild(content)
-
--- a thin scroll bar on the right
-local track = f:CreateTexture(nil, "ARTWORK")
-track:SetPoint("TOPRIGHT", -PAD + 2, -HEADER)
-track:SetPoint("BOTTOMRIGHT", -PAD + 2, FOOTER)
-track:SetWidth(4)
-track:SetTexture("Interface\\Buttons\\WHITE8X8")
-track:SetVertexColor(1, 1, 1, 0.06)
-local thumb = f:CreateTexture(nil, "OVERLAY")
-thumb:SetWidth(4)
-thumb:SetTexture("Interface\\Buttons\\WHITE8X8")
-thumb:SetVertexColor(0.60, 0.48, 0.25, 0.8)
-
-local function UpdateScroll()
-    local viewH = scroll:GetHeight()
-    local contentH = content:GetHeight()
-    local maxScroll = math.max(0, contentH - viewH)
-    local cur = math.min(scroll:GetVerticalScroll(), maxScroll)
-    scroll:SetVerticalScroll(cur)
-    if maxScroll <= 0 or viewH <= 0 then
-        track:Hide() thumb:Hide()
-        return
-    end
-    local trackH = track:GetHeight()
-    local thumbH = math.max(20, trackH * viewH / contentH)
-    thumb:SetHeight(thumbH)
-    thumb:ClearAllPoints()
-    thumb:SetPoint("TOP", track, "TOP", 0, -(trackH - thumbH) * cur / maxScroll)
-    track:Show() thumb:Show()
-end
-
-scroll:EnableMouseWheel(true)
-scroll:SetScript("OnMouseWheel", function(self, delta)
-    local maxScroll = math.max(0, content:GetHeight() - self:GetHeight())
-    local new = self:GetVerticalScroll() - delta * (SIZE + GAP) * 2
-    self:SetVerticalScroll(math.max(0, math.min(maxScroll, new)))
-    UpdateScroll()
-end)
-
 ---------------------------------------------------------------------------
--- Section headers
+-- Section headers (each window has its own)
 ---------------------------------------------------------------------------
-local headers = {}
-local function GetHeader(i)
-    local h = headers[i]
+local function GetHeader(w, i)
+    local h = w.headers[i]
     if h then return h end
-    h = CreateFrame("Frame", nil, content)
+    h = CreateFrame("Frame", nil, w.content)
     h:SetHeight(SECTION - 4)
     -- + / - : click the title to close or open the section
     -- drawn with two thin lines in the section's colour: "-" open, "+" closed
@@ -388,7 +508,7 @@ local function GetHeader(i)
         if not self.key then return end
         db.collapsed[self.key] = (not db.collapsed[self.key]) or nil
         PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
-        ns.Layout()
+        ns.LayoutWindow(w)
     end)
     h:SetScript("OnEnter", function(self) self.label:SetAlpha(0.75) end)
     h:SetScript("OnLeave", function(self) self.label:SetAlpha(1) end)
@@ -406,25 +526,42 @@ local function GetHeader(i)
     h.rule:SetPoint("BOTTOMRIGHT", 0, -1)
     h.rule:SetHeight(1)
     h.rule:SetTexture("Interface\\Buttons\\WHITE8X8")
-    headers[i] = h
+    w.headers[i] = h
     return h
 end
 
 ---------------------------------------------------------------------------
--- Item buttons: one hidden frame per bag (its ID is the bag), one button per slot (its ID is the slot)
+-- Item buttons: one hidden frame per bag (its ID is the bag), one button per slot (its ID is the slot).
+-- Bank containers live in the bank window, the others in the bags window.
 ---------------------------------------------------------------------------
 local bagFrames, buttons = {}, {}
 
 local function BagFrame(bag)
     local p = bagFrames[bag]
     if not p then
-        p = CreateFrame("Frame", nil, content)
+        p = CreateFrame("Frame", nil, isBankBag[bag] and bankWin.content or bagWin.content)
         p:SetID(bag)
         p.GetBagID = p.GetID
         p:SetAllPoints()
         bagFrames[bag] = p
     end
     return p
+end
+
+-- label badge in the top-left corner
+local function AddBadge(b)
+    b.badge = b:CreateTexture(nil, "OVERLAY", nil, 6)
+    b.badge:SetSize(13, 13)
+    b.badge:SetPoint("TOPLEFT", 1, -1)
+    b.badge:SetTexture("Interface\\Buttons\\WHITE8X8")
+    b.badgeEdge = b:CreateTexture(nil, "OVERLAY", nil, 5)
+    b.badgeEdge:SetPoint("TOPLEFT", b.badge, -1, 1)
+    b.badgeEdge:SetPoint("BOTTOMRIGHT", b.badge, 1, -1)
+    b.badgeEdge:SetTexture("Interface\\Buttons\\WHITE8X8")
+    b.badgeText = b:CreateFontString(nil, "OVERLAY")
+    b.badgeText:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    b.badgeText:SetPoint("CENTER", b.badge, "CENTER", 0, 0)
+    b.badgeText:SetDrawLayer("OVERLAY", 7)
 end
 
 ---------------------------------------------------------------------------
@@ -457,8 +594,6 @@ local function NewButton(bag, slot)
     if b.NewItemTexture then b.NewItemTexture:Hide() end
     if b.BattlepayItemTexture then b.BattlepayItemTexture:Hide() end
 
-    -- The game's template refreshes the tooltip every frame, on every button, which runs every
-    -- tooltip addon (Mastercraft too). Here it runs only on the button under the mouse, twice a second.
     -- the glow: the game's action-button border, added on top in gold, pulsing
     b.newGlow = b:CreateTexture(nil, "OVERLAY", nil, 4)
     b.newGlow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
@@ -474,6 +609,23 @@ local function NewButton(bag, slot)
     pulse:SetToAlpha(0.35)
     pulse:SetDuration(0.8)
 
+    -- the old bank's own slots (-1): the bag template may not know how to show their tooltip
+    if bag == BANK_ID and not USES_TABS then
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            local shown = pcall(GameTooltip.SetBagItem, GameTooltip, self.bag, self.slot)
+            if (not shown or not GameTooltip:IsShown()) and BankButtonIDToInvSlotID then
+                GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+                GameTooltip:SetInventoryItem("player", BankButtonIDToInvSlotID(self.slot))
+            end
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:SetScript("OnUpdate", nil)
+    end
+
+    -- The game's template refreshes the tooltip every frame, on every button, which runs every
+    -- tooltip addon. Here it runs only on the button under the mouse, twice a second.
     local onUpdate = b:GetScript("OnUpdate")
     if not onUpdate then
         local enter = b:GetScript("OnEnter")
@@ -505,19 +657,7 @@ local function NewButton(bag, slot)
         end)
     end
 
-    -- label badge in the top-left corner
-    b.badge = b:CreateTexture(nil, "OVERLAY", nil, 6)
-    b.badge:SetSize(13, 13)
-    b.badge:SetPoint("TOPLEFT", 1, -1)
-    b.badge:SetTexture("Interface\\Buttons\\WHITE8X8")
-    b.badgeEdge = b:CreateTexture(nil, "OVERLAY", nil, 5)
-    b.badgeEdge:SetPoint("TOPLEFT", b.badge, -1, 1)
-    b.badgeEdge:SetPoint("BOTTOMRIGHT", b.badge, 1, -1)
-    b.badgeEdge:SetTexture("Interface\\Buttons\\WHITE8X8")
-    b.badgeText = b:CreateFontString(nil, "OVERLAY")
-    b.badgeText:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
-    b.badgeText:SetPoint("CENTER", b.badge, "CENTER", 0, 0)
-    b.badgeText:SetDrawLayer("OVERLAY", 7)
+    AddBadge(b)
 
     -- Alt+click: change the label by hand
     b:HookScript("OnClick", function(self, button)
@@ -597,50 +737,195 @@ local function UpdateButton(b, e)
 end
 
 ---------------------------------------------------------------------------
+-- Bank away from the banker: simple picture buttons made from what was saved at the last visit.
+-- They show the item and its tooltip; Shift+click links it, Alt+click changes its label.
+---------------------------------------------------------------------------
+local function GetGhost(w, i)
+    local g = w.ghosts[i]
+    if g then return g end
+    g = CreateFrame("Button", nil, w.content)
+    g:SetSize(SIZE, SIZE)
+    g.icon = g:CreateTexture(nil, "BORDER")
+    g.icon:SetAllPoints()
+    g.border = g:CreateTexture(nil, "OVERLAY")
+    g.border:SetTexture("Interface\\Common\\WhiteIconFrame")
+    g.border:SetAllPoints()
+    g.count = g:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    g.count:SetPoint("BOTTOMRIGHT", -2, 2)
+    g:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    AddBadge(g)
+    g:SetScript("OnEnter", function(self)
+        local e = self.zEntry
+        if not (e and e.info) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetHyperlink(e.info.hyperlink or ("item:" .. e.info.itemID))
+        GameTooltip:Show()
+    end)
+    g:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    g:SetScript("OnClick", function(self)
+        local e = self.zEntry
+        if not (e and e.info) then return end
+        if IsAltKeyDown() then
+            ns.CycleManual(e.info.itemID)
+        elseif e.info.hyperlink then
+            HandleModifiedItemClick(e.info.hyperlink)
+        end
+    end)
+    w.ghosts[i] = g
+    return g
+end
+
+local function UpdateGhost(g, e)
+    g.zEntry = e
+    local info = e.info
+    g.icon:SetTexture(info and info.iconFileID or "Interface\\PaperDoll\\UI-Backpack-EmptySlot")
+    local n = info and info.stackCount or 0
+    g.count:SetText(n > 1 and n or "")
+    local q = info and info.quality
+    local color = q and q >= 2 and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    if color then
+        g.border:SetVertexColor(color.r, color.g, color.b)
+        g.border:Show()
+    else
+        g.border:Hide()
+    end
+    ShowBadge(g, db.view == "plain" and e.verdict, e.manual)
+end
+
+---------------------------------------------------------------------------
 -- Scanning
 ---------------------------------------------------------------------------
-local entries = {}
+local entries = {}  -- the bags
 local pending = {}  -- itemID -> true: its data is still loading
 local tries = {}    -- itemID -> how many times we waited for it (some items never load)
 local MAX_TRIES = 3
 
-local function Scan(force)
-    ns.BeginScan(force)
-    wipe(entries)
-    wipe(pending)
-    for bag = 0, NUM_BAGS do
+-- gives an entry its label, reason and value
+local function Judge(e, info, isQuest)
+    e.info = info
+    local verdict, reason, value, loading = ns.Evaluate(info, isQuest)
+    if loading and (tries[info.itemID] or 0) < MAX_TRIES then
+        pending[info.itemID] = true
+        tries[info.itemID] = (tries[info.itemID] or 0) + 1
+    end
+    local manual = db.manual[info.itemID]
+    if manual and ns.VERDICT[manual] then
+        e.verdict, e.manual = manual, true
+        e.reason = "You set this label by hand (Alt+click to change)."
+        local vendor = select(11, ns.GetInfo(info.hyperlink or info.itemID)) or 0
+        local ah = ns.AuctionPrice(info.itemID)
+        e.value = (manual == "A" and ah and ah * (info.stackCount or 1)) or vendor * (info.stackCount or 1)
+    else
+        e.verdict, e.reason, e.value = verdict, reason, value or 0
+    end
+    e.name = ns.GetInfo(info.hyperlink or info.itemID) or ""
+    e.quality = info.quality or 1
+end
+
+-- reads some containers into a list of entries (bagIsSpecial: does this bag get its own section)
+local function ReadBags(list, bagIDs, bagIsSpecial)
+    for _, bag in ipairs(bagIDs) do
         local n = NumSlots(bag)
-        local special = bag > 0 and BagFamily(bag) ~= 0
+        local special = bagIsSpecial(bag) and BagFamily(bag) ~= 0
+        local bagName = special and BagName(bag)
+        local family = special and BagFamily(bag)
         for slot = 1, n do
-            local e = { bag = bag, slot = slot, special = special }
+            local e = { bag = bag, slot = slot, special = special, bagName = bagName, family = family }
             local info = SlotInfo(bag, slot)
             if info and info.itemID then
-                e.info = info
-                local isQuest = QuestInfo(bag, slot)
-                local verdict, reason, value, loading = ns.Evaluate(info, isQuest)
-                if loading and (tries[info.itemID] or 0) < MAX_TRIES then
-                    pending[info.itemID] = true
-                    tries[info.itemID] = (tries[info.itemID] or 0) + 1
-                end
-                local manual = db.manual[info.itemID]
-                if manual and ns.VERDICT[manual] then
-                    e.verdict, e.manual = manual, true
-                    e.reason = "You set this label by hand (Alt+click to change)."
-                    local vendor = select(11, ns.GetInfo(info.hyperlink or info.itemID)) or 0
-                    local ah = ns.AuctionPrice(info.itemID)
-                    e.value = (manual == "A" and ah and ah * (info.stackCount or 1)) or vendor * (info.stackCount or 1)
-                else
-                    e.verdict, e.reason, e.value = verdict, reason, value or 0
-                end
-                e.name = ns.GetInfo(info.hyperlink or info.itemID) or ""
-                e.quality = info.quality or 1
+                Judge(e, info, QuestInfo(bag, slot))
             end
-            entries[#entries + 1] = e
+            list[#list + 1] = e
         end
         for slot = n + 1, #(buttons[bag] or {}) do
             buttons[bag][slot]:Hide()
         end
     end
+end
+
+local BAG_IDS = {}
+for bag = 0, NUM_BAGS do BAG_IDS[#BAG_IDS + 1] = bag end
+
+---------------------------------------------------------------------------
+-- The bank: read live at the banker (and saved for later), or rebuilt from what was saved.
+-- Saved for every character in BagsQoLDB.banks["Name-Realm"], so other characters can be shown later.
+---------------------------------------------------------------------------
+local bankEntries = {}
+local bankLive = false -- bankEntries were read at the banker (real slots), not from the saved copy
+
+local function BankKey()
+    local realm = ns.Realm and ns.Realm() or ""
+    return UnitName("player") .. "-" .. realm
+end
+
+local function SavedBank()
+    return BagsQoLDB and BagsQoLDB.banks and BagsQoLDB.banks[BankKey()]
+end
+
+local function SaveBank()
+    BagsQoLDB = BagsQoLDB or {}
+    BagsQoLDB.banks = BagsQoLDB.banks or {}
+    local bags, slots = {}, {}
+    local bagItems = {} -- the bags in the bank's bag slots, for the row of bag slots
+    for i, bag in ipairs(BankBags()) do
+        local size = NumSlots(bag)
+        if size > 0 then
+            local special = bag ~= BANK_ID and BagFamily(bag) ~= 0
+            bags[#bags + 1] = { id = bag, size = size, name = special and BagName(bag) or nil,
+                family = special and BagFamily(bag) or nil }
+        end
+        local inv = BagInvSlot(bag)
+        if inv then
+            bagItems[#bagItems + 1] = { slot = i - 1, link = GetInventoryItemLink("player", inv),
+                icon = GetInventoryItemTexture("player", inv), size = size }
+        end
+    end
+    for _, e in ipairs(bankEntries) do
+        local info = e.info
+        if info then
+            slots[#slots + 1] = { bag = e.bag, slot = e.slot, id = info.itemID, link = info.hyperlink,
+                count = info.stackCount, icon = info.iconFileID, q = info.quality,
+                bound = info.isBound or nil, loot = info.hasLoot or nil, novalue = info.hasNoValue or nil }
+        end
+    end
+    BagsQoLDB.banks[BankKey()] = { t = time(), bags = bags, slots = slots, bagItems = bagItems }
+end
+
+local function ScanBank()
+    wipe(bankEntries)
+    if atBank then
+        bankLive = true
+        ReadBags(bankEntries, BankBags(), function(bag) return bag ~= BANK_ID end)
+        SaveBank()
+        return
+    end
+    bankLive = false
+    local saved = SavedBank()
+    if not saved then return end
+    local byBag = {}
+    for _, s in ipairs(saved.slots or {}) do
+        byBag[s.bag] = byBag[s.bag] or {}
+        byBag[s.bag][s.slot] = s
+    end
+    for _, b in ipairs(saved.bags or {}) do
+        local special = (b.family and b.family ~= 0) and true or false
+        for slot = 1, b.size or 0 do
+            local e = { bag = b.id, slot = slot, ghost = true, special = special, bagName = b.name, family = b.family }
+            local s = byBag[b.id] and byBag[b.id][slot]
+            if s and s.id then
+                Judge(e, { itemID = s.id, hyperlink = s.link, stackCount = s.count, iconFileID = s.icon,
+                    quality = s.q, isBound = s.bound, hasLoot = s.loot, hasNoValue = s.novalue }, false)
+            end
+            bankEntries[#bankEntries + 1] = e
+        end
+    end
+end
+
+local function Scan(force)
+    ns.BeginScan(force)
+    wipe(entries)
+    wipe(pending)
+    ReadBags(entries, BAG_IDS, function(bag) return bag > 0 end)
     -- new items: an item whose total count went up since the last look is new
     local counts = {}
     for _, e in ipairs(entries) do
@@ -676,13 +961,14 @@ local function SortItems(list)
     end)
 end
 
-local function Layout()
+local function LayoutWindow(w)
+    local search, content = w.search, w.content
     local text = (search:GetText() or ""):lower()
-    searchHint:SetShown(text == "" and not search:HasFocus())
+    w.searchHint:SetShown(text == "" and not search:HasFocus())
     local y = 0
     local usedHeaders = 0
     -- columns from the window width (saved by the corner grip), 10 by default
-    local frameW = db.width or (10 * SIZE + 9 * GAP + PAD * 2 + SCROLLBAR)
+    local frameW = db[w.wKey] or (10 * SIZE + 9 * GAP + PAD * 2 + SCROLLBAR)
     local viewW = frameW - PAD * 2 - SCROLLBAR
     local cols = math.max(5, math.floor((viewW + GAP) / (SIZE + GAP)))
     local width = cols * SIZE + (cols - 1) * GAP
@@ -695,7 +981,7 @@ local function Layout()
     -- returns true when the section is closed
     local function Header(label, color, valueText, key)
         usedHeaders = usedHeaders + 1
-        local h = GetHeader(usedHeaders)
+        local h = GetHeader(w, usedHeaders)
         local closed = key and db.collapsed[key] or false
         h.key = key
         h.toggleH:SetVertexColor(color[1], color[2], color[3], 0.9)
@@ -714,14 +1000,21 @@ local function Layout()
         return closed
     end
 
+    local ghostCount = 0
     local function Grid(list)
         for i, e in ipairs(list) do
-            local b = GetButton(e.bag, e.slot)
+            local b
+            if e.ghost then
+                ghostCount = ghostCount + 1
+                b = GetGhost(w, ghostCount)
+            else
+                b = GetButton(e.bag, e.slot)
+            end
             local col = (i - 1) % cols
             local row = math.floor((i - 1) / cols)
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", content, "TOPLEFT", xoff + col * (SIZE + GAP), -(y + row * (SIZE + GAP)))
-            UpdateButton(b, e)
+            if e.ghost then UpdateGhost(b, e) else UpdateButton(b, e) end
             b:SetAlpha(Matches(e, text) and 1 or 0.25)
             if not b:IsShown() then b:Show() end
             placed[b] = true
@@ -731,12 +1024,28 @@ local function Layout()
         end
     end
 
+    local shown = w.isBank and bankEntries or entries
+    if w.emptyNote then
+        local note
+        if #shown == 0 then
+            if bankLive then
+                note = "Your bank has no space yet: buy a bag slot with the button below."
+            elseif SavedBank() then
+                note = "At your last visit your bank had no space yet."
+            else
+                note = "Visit a banker once with this character:\nfrom then on you can see your bank here, anywhere."
+            end
+        end
+        w.emptyNote:SetText(note or "")
+        w.emptyNote:SetShown(note ~= nil)
+    end
+
     if db.view == "plain" then
-        Grid(entries)
+        Grid(shown)
     else
         local groups, empty, special = {}, {}, {}
         for _, k in ipairs(ns.ORDER) do groups[k] = {} end
-        for _, e in ipairs(entries) do
+        for _, e in ipairs(shown) do
             if e.special then
                 special[#special + 1] = e
             elseif not e.info then
@@ -759,46 +1068,59 @@ local function Layout()
             end
         end
         -- every special bag (Soul Pouch, Herb Pouch, Enchanting Bag, Quiver, Ammo Pouch...) gets its own section
-        local bySpecial = {}
+        local bySpecial, bagOrder = {}, {}
         for _, e in ipairs(special) do
             local list = bySpecial[e.bag]
-            if not list then list = {} bySpecial[e.bag] = list end
+            if not list then
+                list = {}
+                bySpecial[e.bag] = list
+                bagOrder[#bagOrder + 1] = e.bag
+            end
             list[#list + 1] = e
         end
-        for bag = 1, NUM_BAGS do
+        for _, bag in ipairs(bagOrder) do
             local list = bySpecial[bag]
-            if list then
-                local free = 0
-                for _, e in ipairs(list) do if not e.info then free = free + 1 end end
-                local family = BagFamily(bag)
-                local isSoul = bit and bit.band(family, 4) ~= 0
-                local color = isSoul and { 0.60, 0.40, 0.85 } or { 0.30, 0.75, 0.70 }
-                if not Header(BagName(bag), color, ("%d free"):format(free), "bag" .. bag) then Grid(list) end
-            end
+            local free = 0
+            for _, e in ipairs(list) do if not e.info then free = free + 1 end end
+            local family = list[1].family or 0
+            local isSoul = bit and bit.band(family, 4) ~= 0
+            local color = isSoul and { 0.60, 0.40, 0.85 } or { 0.30, 0.75, 0.70 }
+            if not Header(list[1].bagName or "Special bag", color, ("%d free"):format(free), "bag" .. bag) then Grid(list) end
         end
         if #empty > 0 then
             if not Header("Empty slots", { 0.55, 0.55, 0.55 }, ("%d free"):format(#empty), "empty") then Grid(empty) end
         end
     end
 
-    for i = usedHeaders + 1, #headers do headers[i]:Hide() end
-    for _, list in pairs(buttons) do
-        for _, b in pairs(list) do
-            if not placed[b] and b:IsShown() then b:Hide() end
+    for i = usedHeaders + 1, #w.headers do w.headers[i]:Hide() end
+    for bag, list in pairs(buttons) do
+        if (isBankBag[bag] or false) == w.isBank then
+            for _, b in pairs(list) do
+                if not placed[b] and b:IsShown() then b:Hide() end
+            end
         end
+    end
+    for i, g in ipairs(w.ghosts) do
+        if i > ghostCount and g:IsShown() then g:Hide() end
     end
 
     -- height: the one you chose with the grip, or just enough for everything (at most 80% of the screen)
-    local frameH = db.height or math.min(math.max(y, SIZE) + HEADER + FOOTER, math.floor(UIParent:GetHeight() * 0.8))
-    f:SetSize(frameW, frameH)
+    local frameH = db[w.hKey] or math.min(math.max(y, SIZE) + HEADER + FOOTER, math.floor(UIParent:GetHeight() * 0.8))
+    w.f:SetSize(frameW, frameH)
     content:SetSize(viewW, math.max(y, 1))
-    hint:SetShown(frameW >= 430 and not sellButton:IsShown())
-    UpdateScroll()
+    w.hint:SetShown(frameW >= 430 and not w.actionButton:IsShown())
+    w.UpdateScroll()
+end
+ns.LayoutWindow = LayoutWindow
+
+local function Layout()
+    if bagWin.f:IsShown() then LayoutWindow(bagWin) end
+    if bankWin.f:IsShown() then LayoutWindow(bankWin) end
 end
 ns.Layout = Layout
 
 ---------------------------------------------------------------------------
--- Footer: money, free slots, Sell all
+-- Footers: money, free slots, Sell all (bags), Buy bank tab (bank)
 ---------------------------------------------------------------------------
 local atMerchant = false
 
@@ -816,38 +1138,285 @@ local function SellList()
     return list, total
 end
 
-local function UpdateFooter()
-    money:SetText(ns.Money(GetMoney()))
+local function Ago(t)
+    local s = math.max(0, time() - (t or 0))
+    if s < 3600 then return ("%d min ago"):format(math.max(1, math.floor(s / 60))) end
+    if s < 86400 then return ("%dh ago"):format(math.floor(s / 3600)) end
+    return ("%d days ago"):format(math.floor(s / 86400))
+end
+
+-- what can be bought at the banker now: a bank tab (this client) or a bank bag slot (older ones)
+local function BankPurchase()
+    if not (atBank and bankLive) then return nil end
+    if USES_TABS and C_Bank and C_Bank.CanPurchaseBankTab and BANK_TYPE then
+        local ok, can = pcall(C_Bank.CanPurchaseBankTab, BANK_TYPE)
+        if ok and can then
+            local data = C_Bank.FetchNextPurchasableBankTabData and C_Bank.FetchNextPurchasableBankTabData(BANK_TYPE)
+            return "tab", data and data.tabCost
+        end
+    end
+    if GetNumBankSlots and GetBankSlotCost then
+        local num, full = GetNumBankSlots()
+        if num and not full then return "slot", GetBankSlotCost(num) end
+    end
+    return nil
+end
+
+local function FreeCount(list)
     local free, total = 0, 0
-    for _, e in ipairs(entries) do
+    for _, e in ipairs(list) do
         if not e.special then
             total = total + 1
             if not e.info then free = free + 1 end
         end
     end
-    subtitle:SetText(("%s  ·  %d / %d free"):format(UnitName("player"), free, total))
-    viewButton.text:SetText(db.view == "plain" and "Bag order" or "Sections")
+    return free, total
+end
+
+local function UpdateBagFooter()
+    local w = bagWin
+    w.money:SetText(ns.Money(GetMoney()))
+    local free, total = FreeCount(entries)
+    w.subtitle:SetText(("%s  ·  %d / %d free"):format(UnitName("player"), free, total))
+    w.viewButton.text:SetText(db.view == "plain" and "Bag order" or "Sections")
+    SetActive(bankButton, bankWin.f:IsShown())
     local list, value = SellList()
+    local sell = w.actionButton
     if atMerchant and #list > 0 then
-        sellButton.text:SetText(("Sell all (%d)"):format(#list))
-        sellButton.tip = ("Sell %d items marked S for %s."):format(#list, ns.Money(value))
-        sellButton:Show()
-        hint:Hide()
+        sell.text:SetText(("Sell all (%d)"):format(#list))
+        sell.tip = ("Sell %d items marked S for %s."):format(#list, ns.Money(value))
+        sell:Show()
+        w.hint:Hide()
     else
-        sellButton:Hide()
-        hint:SetShown(f:GetWidth() >= 430)
+        sell:Hide()
+        w.hint:SetShown(f:GetWidth() >= 430)
     end
 end
+
+---------------------------------------------------------------------------
+-- The bank's bag slots: a row under the header (the "Bags" button shows or hides it).
+-- At the banker: drag a bag onto a slot (or click with a bag on the cursor) to put it in,
+-- click a bag to pick it up (empty it first). Away from the banker: what was there at your last visit.
+---------------------------------------------------------------------------
+local STRIP = 40
+local PickupBag = (C and C.PickupBagFromSlot) or _G.PickupBagFromSlot
+local PutInBag = (C and C.PutItemInBag) or _G.PutItemInBag
+
+local stripButton = FlatButton(bankWin.f, "Bags", 46)
+stripButton:SetPoint("RIGHT", bankWin.sortButton or bankWin.viewButton, "LEFT", -4, 0)
+stripButton.tip = "Show the bags in your bank's bag slots, to swap them for bigger ones."
+
+local stripSlots = {}
+local function GetStripSlot(i)
+    local s = stripSlots[i]
+    if s then return s end
+    s = CreateFrame("Button", nil, bankWin.f)
+    s:SetSize(32, 32)
+    s:SetPoint("TOPLEFT", PAD + (i - 1) * 36, -HEADER + 2)
+    s.bg = s:CreateTexture(nil, "BACKGROUND")
+    s.bg:SetAllPoints()
+    s.bg:SetTexture("Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag")
+    s.icon = s:CreateTexture(nil, "ARTWORK")
+    s.icon:SetAllPoints()
+    s.count = s:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    s.count:SetPoint("BOTTOMRIGHT", -2, 2)
+    s:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    s:RegisterForClicks("LeftButtonUp")
+    s:RegisterForDrag("LeftButton")
+    local function Drop(self)
+        if self.inv and bankLive and PutInBag then PutInBag(self.inv) end
+    end
+    s:SetScript("OnClick", function(self)
+        if not (self.inv and bankLive) then
+            if self.link then HandleModifiedItemClick(self.link) end
+            return
+        end
+        -- an empty slot that can be bought: buy it
+        if not self.link and not CursorHasItem() and self.buyable then
+            ns.BuyBankSlot()
+            return
+        end
+        if CursorHasItem() then
+            Drop(self)
+        elseif IsModifiedClick() and self.link then
+            HandleModifiedItemClick(self.link)
+        elseif PickupBag then
+            PickupBag(self.inv)
+        end
+    end)
+    s:SetScript("OnDragStart", function(self)
+        if self.inv and bankLive and PickupBag then PickupBag(self.inv) end
+    end)
+    s:SetScript("OnReceiveDrag", Drop)
+    s:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        if bankLive and self.inv and GetInventoryItemLink("player", self.inv) then
+            GameTooltip:SetInventoryItem("player", self.inv)
+        elseif self.link then
+            GameTooltip:SetHyperlink(self.link)
+        elseif self.buyable then
+            local _, cost = BankPurchase()
+            GameTooltip:SetText(self.locked and "Bag slot not bought yet" or "Empty bag slot", 1, 1, 1)
+            GameTooltip:AddLine(("Click to buy a bag slot for %s."):format(cost and ns.Money(cost) or "?"), 0.5, 1, 0.5, true)
+            if not self.locked then
+                GameTooltip:AddLine("If you already own this slot, drag a bag here instead.", 0.8, 0.8, 0.8, true)
+            end
+        elseif self.locked then
+            GameTooltip:SetText("Bag slot not bought yet", 1, 1, 1)
+            GameTooltip:AddLine("Buy it at the banker.", 0.8, 0.8, 0.8, true)
+        else
+            GameTooltip:SetText("Empty bag slot", 1, 1, 1)
+            GameTooltip:AddLine("At the banker, drag a bag here to add it to your bank.", 0.8, 0.8, 0.8, true)
+        end
+        if bankLive and self.link then
+            GameTooltip:AddLine("Click to take this bag out (it must be empty). Drop a bag here to swap.", 0.5, 0.8, 1, true)
+        elseif not bankLive then
+            GameTooltip:AddLine("At your last visit.", 0.5, 0.5, 0.5)
+        end
+        GameTooltip:Show()
+    end)
+    s:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    stripSlots[i] = s
+    return s
+end
+
+local function UpdateBagStrip()
+    local w = bankWin
+    local list = {}
+    if bankLive then
+        -- which slots are bought: from the bank tab list (this client) or the number of bought slots (older ones)
+        local bought, boughtCount
+        if C_Bank and C_Bank.FetchPurchasedBankTabData and BANK_TYPE then
+            local ok, tabs = pcall(C_Bank.FetchPurchasedBankTabData, BANK_TYPE)
+            if ok and type(tabs) == "table" then
+                bought = {}
+                for _, t in ipairs(tabs) do if t.ID then bought[t.ID] = true end end
+            end
+        end
+        if not bought and GetNumBankSlots then boughtCount = GetNumBankSlots() end
+        local canBuy = BankPurchase() ~= nil
+        local n = 0
+        for _, bag in ipairs(BankBags()) do
+            local inv = BagInvSlot(bag)
+            if inv then
+                n = n + 1
+                local link = GetInventoryItemLink("player", inv)
+                local locked
+                if bought then locked = not bought[bag] elseif boughtCount then locked = n > boughtCount end
+                list[#list + 1] = { inv = inv, link = link, icon = GetInventoryItemTexture("player", inv),
+                    size = NumSlots(bag), locked = locked,
+                    -- an empty slot can be bought when the game says one can be bought (and it isn't known to be owned)
+                    buyable = canBuy and not link and locked ~= false }
+            end
+        end
+    else
+        local saved = SavedBank()
+        for _, b in ipairs(saved and saved.bagItems or {}) do
+            list[#list + 1] = { link = b.link, icon = b.icon, size = b.size }
+        end
+    end
+    local show = db.bankBagsShown and #list > 0
+    stripButton:SetShown(#list > 0)
+    SetActive(stripButton, show and true or false)
+    for i, s in ipairs(stripSlots) do if i > #list or not show then s:Hide() end end
+    if show then
+        for i, d in ipairs(list) do
+            local s = GetStripSlot(i)
+            s.inv, s.link, s.locked, s.buyable = d.inv, d.link, d.locked, d.buyable
+            s.icon:SetTexture(d.icon)
+            s.icon:SetShown(d.icon ~= nil)
+            s.icon:SetDesaturated(not bankLive)
+            if d.buyable then
+                s.count:SetText("|cff7fff7f+|r") -- can be bought: click it
+            else
+                s.count:SetText((d.size and d.size > 0) and d.size or "")
+            end
+            if d.locked or d.buyable then s.bg:SetVertexColor(1, 0.35, 0.35) else s.bg:SetVertexColor(1, 1, 1) end
+            s:Show()
+        end
+    end
+    w.SetTopRow(show and STRIP or 0)
+end
+
+stripButton:SetScript("OnClick", function()
+    db.bankBagsShown = not db.bankBagsShown or nil
+    PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
+    UpdateBagStrip()
+end)
+
+local function UpdateBankFooter()
+    local w = bankWin
+    UpdateBagStrip()
+    w.money:SetText("")
+    local free, total = FreeCount(bankEntries)
+    local saved = SavedBank()
+    if bankLive then
+        w.subtitle:SetText(("%s  ·  %d / %d free"):format(UnitName("player"), free, total))
+    elseif saved then
+        w.subtitle:SetText(("%s  ·  seen %s, %d / %d free"):format(UnitName("player"), Ago(saved.t), free, total))
+    else
+        w.subtitle:SetText(("%s  ·  not seen yet"):format(UnitName("player")))
+    end
+    w.viewButton.text:SetText(db.view == "plain" and "Bag order" or "Sections")
+    if w.sortButton then w.sortButton:SetShown(bankLive) end
+    local what, cost = BankPurchase()
+    local buy = w.actionButton
+    if what then
+        buy.zWhat, buy.zCost = what, cost
+        buy.text:SetText("Buy bag slot")
+        buy.tip = ("Buy a new bag slot for your bank for %s."):format(cost and ns.Money(cost) or "?")
+        buy:Show()
+        w.hint:Hide()
+    else
+        buy:Hide()
+        w.hint:SetShown(w.f:GetWidth() >= 430)
+    end
+end
+
+local function UpdateFooter()
+    if bagWin.f:IsShown() then UpdateBagFooter() end
+    if bankWin.f:IsShown() then UpdateBankFooter() end
+end
+
+StaticPopupDialogs["BAGSQOL_BUY_BANK"] = {
+    text = "%s",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function(_, what)
+        if what == "tab" then
+            if C_Bank and C_Bank.PurchaseBankTab then C_Bank.PurchaseBankTab(BANK_TYPE) end
+        elseif PurchaseSlot then
+            PurchaseSlot()
+        end
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+-- buy the next bag slot of the bank (asks first, with the price)
+function ns.BuyBankSlot()
+    local what, cost = BankPurchase()
+    if not what then return end
+    local text = ("Buy a new bag slot for your bank for %s?"):format(cost and ns.Money(cost) or "?")
+    StaticPopup_Show("BAGSQOL_BUY_BANK", text, nil, what)
+end
+
+bankWin.actionButton:SetScript("OnClick", function() ns.BuyBankSlot() end)
 
 ---------------------------------------------------------------------------
 -- Refresh
 ---------------------------------------------------------------------------
 local dirty = true
+local function AnyShown() return bagWin.f:IsShown() or bankWin.f:IsShown() end
+
 -- force: also read again prices, professions and alts (otherwise at most every 30 seconds)
 local function Refresh(force)
-    if not f:IsShown() then dirty = true return end
+    if not AnyShown() then dirty = true return end
     dirty = false
     Scan(force)
+    if bankWin.f:IsShown() or atBank then ScanBank() end
     Layout()
     UpdateFooter()
 end
@@ -856,7 +1425,7 @@ ns.Refresh = Refresh
 -- Many events in a row make one refresh, at most four times a second
 local refreshQueued = false
 local function QueueRefresh()
-    if not f:IsShown() then dirty = true return end
+    if not AnyShown() then dirty = true return end
     if refreshQueued then return end
     refreshQueued = true
     C_Timer.After(0.25, function()
@@ -891,24 +1460,33 @@ local function UpdateLock(bag, slot)
     end
 end
 
--- hidden on purpose (also while the interface is hidden with Alt+Z): the next open plays the sound
-hooksecurefunc(f, "Hide", function(self) self.zOpen = nil end)
-f:SetScript("OnShow", function(self)
-    if dirty then Refresh(true) else Layout() UpdateFooter() end
-    -- no sound when it only comes back with the interface (Alt+Z)
-    if not self.zOpen then PlaySound(SOUNDKIT and SOUNDKIT.IG_BACKPACK_OPEN or 862) end
-    self.zOpen = true
-end)
-
-search:SetScript("OnTextChanged", function() if f:IsShown() then Layout() end end)
-search:SetScript("OnEditFocusGained", function() searchHint:Hide() end)
-search:SetScript("OnEditFocusLost", function(self) searchHint:SetShown((self:GetText() or "") == "") end)
-
-viewButton:SetScript("OnClick", function()
-    db.view = db.view == "plain" and "sections" or "plain"
-    Layout()
-    UpdateFooter()
-end)
+-- Showing and hiding, for both windows.
+-- Hidden on purpose (also while the interface is hidden with Alt+Z): the next open plays the sound.
+for _, w in ipairs({ bagWin, bankWin }) do
+    local wf = w.f
+    hooksecurefunc(wf, "Hide", function(self) self.zOpen = nil end)
+    wf:SetScript("OnShow", function(self)
+        if dirty then
+            Refresh(true)
+        else
+            if w.isBank then ScanBank() end
+            LayoutWindow(w)
+            UpdateFooter()
+        end
+        if w.isBank and bagWin.f:IsShown() then UpdateBagFooter() end -- the Bank button lights up
+        -- no sound when it only comes back with the interface (Alt+Z)
+        if not self.zOpen then PlaySound(SOUNDKIT and SOUNDKIT.IG_BACKPACK_OPEN or 862) end
+        self.zOpen = true
+    end)
+    w.search:SetScript("OnTextChanged", function() if wf:IsShown() then LayoutWindow(w) end end)
+    w.search:SetScript("OnEditFocusGained", function() w.searchHint:Hide() end)
+    w.search:SetScript("OnEditFocusLost", function(self) w.searchHint:SetShown((self:GetText() or "") == "") end)
+    w.viewButton:SetScript("OnClick", function()
+        db.view = db.view == "plain" and "sections" or "plain"
+        Layout()
+        UpdateFooter()
+    end)
+end
 
 -- Alt+click order: auto -> Keep -> Sell -> Disenchant -> Auction -> auto
 local CYCLE = { K = "S", S = "D", D = "A", A = nil }
@@ -973,7 +1551,7 @@ StaticPopupDialogs["BAGSQOL_SELL_ALL"] = {
     preferredIndex = 3,
 }
 
-sellButton:SetScript("OnClick", function()
+bagWin.actionButton:SetScript("OnClick", function()
     local list = SellList()
     if #list == 0 then return end
     -- the value of what this press sells (at most SELL_BATCH items), not of the whole Sell section
@@ -1013,7 +1591,7 @@ end
 
 function ns.AutoSell()
     if not atMerchant or not (db.autoSellGrey or db.autoSellAll) then return end
-    local list, total = AutoSellList()
+    local list = AutoSellList()
     if #list == 0 then return end
     local i, sold, value = 1, 0, 0
     local function Batch()
@@ -1041,7 +1619,7 @@ end
 local function AddVerdictLines(tooltip)
     local owner = tooltip:GetOwner()
     local e = owner and owner.zEntry
-    if not e or not e.verdict or not f:IsShown() then return end
+    if not e or not e.verdict or not AnyShown() then return end
     local v = ns.VERDICT[e.verdict]
     local c = v.color
     tooltip:AddLine(" ")
@@ -1081,7 +1659,7 @@ else
 end
 
 ---------------------------------------------------------------------------
--- Replace the game's bag windows (bags 0-4 only: the bank's bags stay the game's)
+-- Replace the game's bag windows (bags 0-5 only)
 ---------------------------------------------------------------------------
 local hider = CreateFrame("Frame")
 hider:Hide()
@@ -1121,19 +1699,36 @@ local function ToggleBags()
     end
 end
 
+-- a window closed in the middle of a resize: stop it (a hidden grip gets no mouse-up)
+local function StopGrip(w)
+    if w.grip:GetScript("OnUpdate") then w.grip:SetScript("OnUpdate", nil) w.SavePosition() end
+end
+
 f:HookScript("OnHide", function(self)
     -- hidden only because the whole interface is hidden (Alt+Z, a cinematic): the bags stay "open"
     if self:IsShown() then return end
     self.zOpen = nil
-    -- closed in the middle of a resize: stop it (a hidden grip gets no mouse-up)
-    if grip:GetScript("OnUpdate") then grip:SetScript("OnUpdate", nil) SavePosition() end
+    self.zByBank = nil
+    StopGrip(bagWin)
     PlaySound(SOUNDKIT and SOUNDKIT.IG_BACKPACK_CLOSE or 863)
-    search:ClearFocus()
+    bagWin.search:ClearFocus()
     if not closing then
         closing = true
         CloseAllBags() -- keep the game's idea of "bags open" in step with ours
         closing = false
     end
+end)
+
+bankWin.f:HookScript("OnHide", function(self)
+    if self:IsShown() then return end
+    self.zOpen = nil
+    self.zByBank = nil
+    StopGrip(bankWin)
+    PlaySound(SOUNDKIT and SOUNDKIT.IG_BACKPACK_CLOSE or 863)
+    bankWin.search:ClearFocus()
+    -- closing the bank window at the banker ends the talk with the banker (as the game's bank window does)
+    if atBank and not db.blizzBank and CloseBank then CloseBank() end
+    if f:IsShown() then UpdateBagFooter() end -- the Bank button goes dark
 end)
 
 hooksecurefunc("OpenAllBags", ShowBags)
@@ -1144,6 +1739,69 @@ if OpenBackpack then hooksecurefunc("OpenBackpack", ShowBags) end
 hooksecurefunc("ToggleBag", function(bag)
     if bag and bag >= 0 and bag <= NUM_BAGS then ToggleBags() end
 end)
+
+---------------------------------------------------------------------------
+-- The bank window
+-- The game's bank window is kept out of sight while Bags QoL shows the bank (Options can bring it back).
+-- It still opens and closes as usual, only inside a hidden parent, so the game's bank keeps working.
+---------------------------------------------------------------------------
+local bankParent = BankFrame and BankFrame:GetParent() or UIParent
+
+local function HideBlizzardBank(hide)
+    if not BankFrame or InCombatLockdown() then return end
+    local want = hide and hider or bankParent
+    if BankFrame:GetParent() ~= want then BankFrame:SetParent(want) end
+end
+
+local function ShowBank()
+    bankWin.f:Show()
+end
+
+local function ToggleBank()
+    if bankWin.f:IsShown() then bankWin.f:Hide() else ShowBank() end
+end
+
+bankButton:SetScript("OnClick", function()
+    PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB or 841)
+    ToggleBank()
+end)
+
+function ns.ApplyBankChoice()
+    local ours = not db.blizzBank
+    HideBlizzardBank(ours)
+    if atBank then
+        if ours then
+            ShowBank()
+        else
+            bankWin.f.zByBank = nil
+            -- (hiding our window would close the bank: it is only hidden when you leave the banker)
+        end
+        Refresh(true)
+    end
+end
+
+local function BankOpened()
+    atBank = true
+    if db.blizzBank then
+        QueueRefresh() -- the bags are still read, and the bank saved
+        return
+    end
+    HideBlizzardBank(true)
+    -- opened by the banker: they close again when you walk away
+    if not bankWin.f:IsShown() then bankWin.f.zByBank = true end
+    if not f:IsShown() then f.zByBank = true end
+    dirty = true
+    if bankWin.f:IsShown() then Refresh(true) else ShowBank() end
+    if not f:IsShown() then OpenAllBags() end
+end
+
+local function BankClosed()
+    atBank = false
+    if bankWin.f:IsShown() then
+        if bankWin.f.zByBank then bankWin.f:Hide() else Refresh() end
+    end
+    if f:IsShown() and f.zByBank then CloseAllBags() end
+end
 
 ---------------------------------------------------------------------------
 -- Events
@@ -1164,6 +1822,22 @@ events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("LOOT_READY")
 events:RegisterEvent("QUEST_ACCEPTED")
 events:RegisterEvent("QUEST_REMOVED")
+-- the bank (some of these don't exist on every client)
+for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
+        "PLAYERBANKBAGSLOTS_CHANGED", "PLAYERREAGENTBANKSLOTS_CHANGED", "BANK_TABS_CHANGED",
+        "BANK_TAB_SETTINGS_UPDATED" }) do
+    pcall(events.RegisterEvent, events, ev)
+end
+
+local function PlaceWindow(w, defaultPoint, x, y)
+    local p = db[w.posKey]
+    w.f:ClearAllPoints()
+    if p then
+        w.f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    else
+        w.f:SetPoint(defaultPoint, UIParent, defaultPoint, x, y)
+    end
+end
 
 events:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" then
@@ -1178,15 +1852,16 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     elseif event == "PLAYER_LOGIN" then
         f:SetScale(1)
         db.scale = nil -- (the old zoom grip)
-        f:ClearAllPoints()
-        if db.pos then
-            f:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
-        else
-            f:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -60, 110)
-        end
+        PlaceWindow(bagWin, "BOTTOMRIGHT", -60, 110)
+        PlaceWindow(bankWin, "TOPLEFT", 40, -110)
         HideBlizzardBags()
+        HideBlizzardBank(not db.blizzBank)
+    elseif event == "BANKFRAME_OPENED" then
+        BankOpened()
+    elseif event == "BANKFRAME_CLOSED" then
+        BankClosed()
     elseif event == "PLAYER_MONEY" then
-        if f:IsShown() then UpdateFooter() end
+        if f:IsShown() then UpdateBagFooter() end
     elseif event == "LOOT_READY" then
         -- Options: loot everything at once, with or without Shift
         if db and db.fastLoot then
@@ -1201,7 +1876,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         C_Timer.After(0.3, ns.AutoSell)
     elseif event == "MERCHANT_CLOSED" then
         atMerchant = false
-        if f:IsShown() then UpdateFooter() end
+        if f:IsShown() then UpdateBagFooter() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         -- only for items in our bags that were still loading
         if arg1 and pending[arg1] then
@@ -1209,20 +1884,17 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
             QueueRefresh()
         end
     elseif event == "BAG_UPDATE_COOLDOWN" then
-        if f:IsShown() then UpdateCooldowns() end
+        if AnyShown() then UpdateCooldowns() end
     elseif event == "ITEM_LOCK_CHANGED" then
         if arg1 and arg2 then UpdateLock(arg1, arg2) end
     elseif event == "SKILL_LINES_CHANGED" or event == "PLAYER_EQUIPMENT_CHANGED" or event == "PLAYER_LEVEL_UP" then
         ns.ForgetContext()
         QueueRefresh()
-    else -- BAG_UPDATE_DELAYED, PLAYER_EQUIPMENT_CHANGED, quests accepted or removed
+    else -- BAG_UPDATE_DELAYED, bank changes, quests accepted or removed
         QueueRefresh()
     end
 end)
 
----------------------------------------------------------------------------
--- /bagsqol
----------------------------------------------------------------------------
 ---------------------------------------------------------------------------
 -- /qb perf: measures where the time goes. Type it, hover your items, type it again.
 -- Nothing is measured until you start it, and everything goes back as it was when you stop.
@@ -1257,7 +1929,7 @@ end)
 
 local function PerfStart()
     perf = { started = GetTime(), stats = {}, saved = { buttons = {} } }
-    -- the whole hover: the game's tooltip plus every addon that adds lines (Mastercraft too)
+    -- the whole hover: the game's tooltip plus every addon that adds lines
     for _, list in pairs(buttons) do
         for _, b in pairs(list) do
             local enter, update = b:GetScript("OnEnter"), b.zThrottled
@@ -1269,7 +1941,7 @@ local function PerfStart()
     end
     perf.saved.layout, perf.saved.scan, perf.saved.lines = Layout, Scan, AddVerdictLines
     perf.saved.event = events:GetScript("OnEvent")
-    Layout = Timed("Bags QoL: drawing the bag", Layout)
+    Layout = Timed("Bags QoL: drawing the windows", Layout)
     Scan = Timed("Bags QoL: reading the bags", Scan)
     AddVerdictLines = Timed("Bags QoL: its tooltip lines", AddVerdictLines)
     events:SetScript("OnEvent", Timed("Bags QoL: game events", perf.saved.event))
@@ -1299,24 +1971,41 @@ local function PerfStop()
     end
 end
 
+---------------------------------------------------------------------------
+-- /bagsqol and /qb
+---------------------------------------------------------------------------
 SLASH_BAGSQOL1 = "/bagsqol"
 SLASH_BAGSQOL2 = "/qb"
 SlashCmdList.BAGSQOL = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
     if msg == "reset" then
         db.pos, db.width, db.height = nil, nil, nil
-        if f:IsShown() then Layout() end
-        f:ClearAllPoints()
-        f:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -60, 110)
-        print("|cffd4a84bBags QoL|r: window moved back to its place and size.")
+        db.bankPos, db.bankWidth, db.bankHeight = nil, nil, nil
+        PlaceWindow(bagWin, "BOTTOMRIGHT", -60, 110)
+        PlaceWindow(bankWin, "TOPLEFT", 40, -110)
+        Layout()
+        print("|cffd4a84bBags QoL|r: windows moved back to their place and size.")
     elseif msg == "clear" then
         wipe(db.manual)
         print("|cffd4a84bBags QoL|r: all labels you set by hand are gone.")
         QueueRefresh()
     elseif msg == "perf" then
         if perf then PerfStop() else PerfStart() end
+    elseif msg == "bank" then
+        ToggleBank()
+    elseif msg == "bankinfo" then
+        -- what this client calls the bank's containers (to check the bank works here)
+        local parts = {}
+        for _, bag in ipairs(BankBags()) do
+            local inv = BagInvSlot(bag)
+            parts[#parts + 1] = ("%d:%d%s"):format(bag, NumSlots(bag), inv and ("(slot " .. inv .. ")") or "")
+        end
+        local saved = SavedBank()
+        print(("|cffd4a84bBags QoL|r: bank containers (id:slots) %s. Tabs: %s. At the banker: %s. Saved copy: %s."):format(
+            table.concat(parts, " "), USES_TABS and "yes" or "no", atBank and "yes" or "no",
+            saved and (#(saved.slots or {}) .. " items, " .. Ago(saved.t)) or "none"))
     elseif msg == "help" then
-        print("|cffd4a84bBags QoL|r: /qb opens the bags, /qb reset moves the window back, /qb clear removes the labels you set by hand, /qb perf measures what is slow.")
+        print("|cffd4a84bBags QoL|r: /qb opens the bags, /qb bank opens the bank, /qb reset moves the windows back, /qb clear removes the labels you set by hand, /qb perf measures what is slow.")
     else
         if f:IsShown() then CloseAllBags() else OpenAllBags() end -- through the game, so B stays in step
     end
