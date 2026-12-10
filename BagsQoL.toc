@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: Bags QoL
+## Notes: One bag window with your items sorted into Keep, Quest, Auction, Disenchant and Sell, with its own auction house scan.
+## Author: Manke + Claude
+## X-License: GPL-3.0
+## Version: 1.2.0
+## IconTexture: Interface\Icons\INV_Misc_Bag_08
+## SavedVariables: BagsQoLDB
+## SavedVariablesPerCharacter: BagsQoLCharDB
+## DefaultState: enabled
+
+Scan.lua
+Rules.lua
+BagsQoL.lua

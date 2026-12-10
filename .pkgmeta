@@ -1,0 +1,12 @@
+package-as: BagsQoL
+
+enable-nolib-creation: no
+
+ignore:
+  - README.md
+  - .github
+  - .gitignore
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
