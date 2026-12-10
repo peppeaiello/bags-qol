@@ -160,7 +160,7 @@ end
 -- A window: the bags one and the bank one are built the same way.
 -- Each remembers its own place (db.pos / db.bankPos) and size (db.width... / db.bankWidth...).
 ---------------------------------------------------------------------------
-local MIN_W, MIN_H = 330, 220
+local MIN_W, MIN_H = 400, 220
 local SCROLLBAR = 8 -- room on the right for the scroll bar
 
 local function NewWindow(kind)
@@ -246,7 +246,7 @@ local function NewWindow(kind)
     -- search box
     local search = CreateFrame("EditBox", name .. "Search", f, "InputBoxTemplate")
     w.search = search
-    search:SetSize(140, 18)
+    search:SetSize(190, 18)
     search:SetPoint("TOPRIGHT", -34, -36)
     search:SetAutoFocus(false)
     w.searchHint = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -403,7 +403,7 @@ optionsButton:SetPoint("RIGHT", bagWin.sortButton or bagWin.viewButton, "LEFT", 
 optionsButton.tip = "Bags QoL options."
 
 local bankButton = FlatButton(f, "Bank", 46)
-bankButton:SetPoint("RIGHT", bagWin.search, "LEFT", -10, 0)
+bankButton:SetPoint("RIGHT", optionsButton, "LEFT", -4, 0)
 bankButton.tip = "Open your bank. Away from the banker it shows what was there at your last visit."
 
 local options = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
