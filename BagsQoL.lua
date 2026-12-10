@@ -1722,7 +1722,16 @@ local function UpdateLock(bag, slot)
     local b = buttons[bag] and buttons[bag][slot]
     if b and b:IsShown() then
         local info = SlotInfo(bag, slot)
-        SetItemButtonDesaturated(b, info and info.isLocked)
+        local locked = info and info.isLocked or false
+        SetItemButtonDesaturated(b, locked)
+        -- keep the saved copy right too: the next layout (a search, a sort) draws from it
+        local e = b.zEntry
+        if e and e.info and e.bag == bag and e.slot == slot then e.info.isLocked = locked end
+    end
+    -- an item unlocked (a sort or a move ended): read the bags again so nothing stays grey
+    if bag and slot then
+        local info = SlotInfo(bag, slot)
+        if not (info and info.isLocked) then QueueRefresh() end
     end
 end
 
