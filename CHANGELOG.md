@@ -6,6 +6,7 @@
 - Your bank is sorted into the same sections (Keep, Quest, Auction, Disenchant, Sell), with search and sort.
 - Bank bag slots row: see the bags in your bank, swap them for bigger ones, buy new bag slots.
 - Option to use the game's bank window instead.
+- Item tooltips show how many you have in your bags and bank, and on your other characters (Options can turn it off).
 - /qb bank opens the bank, /qb reset puts both windows back.
 
 ## 1.2.0

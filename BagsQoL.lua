@@ -422,6 +422,8 @@ local OPTION_LIST = {
       tip = "When a loot window opens, everything is picked up right away, whether you hold Shift or not. Items that ask for confirmation (bind on pickup) still ask. Locked items (group loot rolls) are left alone." },
     { key = "autoSellAll", label = "Auto-sell everything in Sell",
       tip = "When you open a merchant, every item in the Sell section is sold for you. Blue and better items are never sold unless you marked them Sell yourself." },
+    { key = "hideCounts", invert = true, label = "Item counts of all your characters",
+      tip = "Item tooltips show how many you have in your bags and bank, and on your other characters. A character is counted after it opens its bags (and its bank) once with Bags QoL." },
     { key = "blizzBank", invert = true, label = "Use Bags QoL for the bank",
       tip = "At the banker, your bank opens in the Bags QoL bank window. Turn it off to use the game's bank window (for example to change the settings of your bank tabs)." },
 }
@@ -862,6 +864,20 @@ local function SavedBank()
     return BagsQoLDB and BagsQoLDB.banks and BagsQoLDB.banks[BankKey()]
 end
 
+-- How many of each item every character has, for the tooltips: BagsQoLDB.inv["Name-Realm"] = { bags = {}, bank = {} }
+local function SaveCounts(where, counts)
+    local realm = ns.Realm and ns.Realm() or ""
+    if realm == "" then return end
+    BagsQoLDB = BagsQoLDB or {}
+    BagsQoLDB.inv = BagsQoLDB.inv or {}
+    local key = BankKey()
+    local me = BagsQoLDB.inv[key] or {}
+    BagsQoLDB.inv[key] = me
+    me.name, me.realm, me.class = UnitName("player"), realm, select(2, UnitClass("player"))
+    me[where] = counts
+    me.t = time()
+end
+
 local function SaveBank()
     BagsQoLDB = BagsQoLDB or {}
     BagsQoLDB.banks = BagsQoLDB.banks or {}
@@ -889,6 +905,9 @@ local function SaveBank()
         end
     end
     BagsQoLDB.banks[BankKey()] = { t = time(), bags = bags, slots = slots, bagItems = bagItems }
+    local counts = {}
+    for _, s in ipairs(slots) do counts[s.id] = (counts[s.id] or 0) + (s.count or 1) end
+    SaveCounts("bank", counts)
 end
 
 local function ScanBank()
@@ -942,6 +961,7 @@ local function Scan(force)
         if not counts[id] then db.newItems[id] = nil end -- gone from the bags
     end
     db.known = counts
+    SaveCounts("bags", counts)
 end
 
 ---------------------------------------------------------------------------
@@ -1650,12 +1670,70 @@ local function AddVerdictLines(tooltip)
     tooltip:Show()
 end
 
+---------------------------------------------------------------------------
+-- Tooltip: how many you have, in your bags and bank, on every character (any item tooltip in the game).
+-- Your own bags are counted live; the bank and the other characters come from what was saved.
+---------------------------------------------------------------------------
+local ItemCount = (C_Item and C_Item.GetItemCount) or _G.GetItemCount
+
+local function CountText(bags, bank)
+    if bags > 0 and bank > 0 then return ("bags %d, bank %d"):format(bags, bank) end
+    if bank > 0 then return "bank" end
+    return "bags"
+end
+
+local function AddOwnedLines(tooltip, data)
+    if not db or db.hideCounts then return end
+    local id = data and type(data.id) == "number" and data.id
+    if not id and tooltip.GetItem then
+        local _, link = tooltip:GetItem()
+        id = link and tonumber(link:match("item:(%d+)"))
+    end
+    local inv = BagsQoLDB and BagsQoLDB.inv
+    if not id or not inv then return end
+    local myKey, myRealm = BankKey(), ns.Realm and ns.Realm() or ""
+    local rows, total = {}, 0
+    for key, c in pairs(inv) do
+        local bags = (c.bags and c.bags[id]) or 0
+        if key == myKey then bags = ItemCount and ItemCount(id) or bags end -- your bags right now
+        local bank = (c.bank and c.bank[id]) or 0
+        if bags + bank > 0 then
+            local name = c.name or key
+            if c.realm and c.realm ~= myRealm then name = name .. " (" .. c.realm .. ")" end
+            rows[#rows + 1] = { name = name, n = bags + bank, detail = CountText(bags, bank), class = c.class,
+                me = key == myKey }
+            total = total + bags + bank
+        end
+    end
+    if #rows == 0 then return end
+    -- you first, then the others by how many they have
+    table.sort(rows, function(a, b)
+        if a.me ~= b.me then return a.me end
+        return a.n > b.n
+    end)
+    tooltip:AddLine(" ")
+    for _, r in ipairs(rows) do
+        local cc = r.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[r.class]
+        local cr, cg, cb = cc and cc.r or 0.8, cc and cc.g or 0.8, cc and cc.b or 0.8
+        tooltip:AddDoubleLine(("%s: %d"):format(r.name, r.n), r.detail, cr, cg, cb, 0.7, 0.7, 0.7)
+    end
+    if #rows > 1 then
+        tooltip:AddDoubleLine("Total", tostring(total), 1, 0.82, 0, 1, 1, 1)
+    end
+    tooltip:Show()
+end
+
 if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
-    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip)
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
         if tooltip == GameTooltip then AddVerdictLines(tooltip) end -- (through the variable: /qb perf can time it)
+        if tooltip == GameTooltip or tooltip == ItemRefTooltip then AddOwnedLines(tooltip, data) end
     end)
 else
-    GameTooltip:HookScript("OnTooltipSetItem", AddVerdictLines)
+    GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
+        AddVerdictLines(tooltip)
+        AddOwnedLines(tooltip)
+    end)
+    if ItemRefTooltip then ItemRefTooltip:HookScript("OnTooltipSetItem", AddOwnedLines) end
 end
 
 ---------------------------------------------------------------------------
