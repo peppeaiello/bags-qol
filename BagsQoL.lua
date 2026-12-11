@@ -259,7 +259,7 @@ local function NewWindow(kind)
     -- the X sits inside the header band, on the row of the buttons
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetSize(24, 24)
-    close:SetPoint("TOPRIGHT", -5, -8)
+    close:SetPoint("TOPRIGHT", -5, -8) -- (moved next to the icons below)
     w.close = close
 
     local function SavePosition()
@@ -278,6 +278,9 @@ local function NewWindow(kind)
     w.viewButton:SetPoint("TOPRIGHT", -ROW_RIGHT, -10)
     w.viewButton.tip = "Switch between sections and the plain bag order."
     MakeIconButton(w.viewButton, "Sections", VIEW_ICONS.sections)
+    -- the X on the same line as the icons: centred on them, just to their right
+    close:ClearAllPoints()
+    close:SetPoint("LEFT", w.viewButton, "RIGHT", 2, 0)
     -- shows what you see now; click to switch
     function w.UpdateViewButton()
         local plain = db and db.view == "plain"
