@@ -706,8 +706,8 @@ local function ShowOverlays(b, e)
     local liq = not arrow and e and e.info and e.verdict == "A" and e.liq
     local lc = liq and LIQ_COLOR[liq.level]
     if lc then b.sellDot:SetVertexColor(lc[1], lc[2], lc[3]) end
-    b.sellDot:SetShown(lc ~= nil)
-    b.sellRim:SetShown(lc ~= nil)
+    b.sellDot:SetShown(lc and true or false) -- (lc can be false: "~= nil" would show it everywhere)
+    b.sellRim:SetShown(lc and true or false)
 end
 
 ---------------------------------------------------------------------------
