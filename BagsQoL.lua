@@ -2444,20 +2444,45 @@ bankWin.actionButton:SetScript("OnClick", function() ns.BuyBankSlot() end)
 -- which stays out of sight with the game's bank window. A click forwarded this way counts as yours,
 -- so the game allows the purchase: it shows its own question with the price, and Yes buys the slot.
 -- Made the first time it's needed (out of combat), and never given an OnClick of ours.
+-- A secure button makes its window "protected" in combat (it could no longer open, close or resize):
+-- so, like Disenchant next, it leaves the bank window when a fight starts and comes back after it.
 function ns.SecureBuy()
-    if bankWin.secureBuy then return bankWin.secureBuy end
-    local panel = BankFrame and BankFrame.BankPanel or _G.BankPanel
-    local target = (panel and panel.PurchaseButton) or _G.BankFramePurchaseButton
-    if not target or InCombatLockdown() then return nil end
-    local sb = FlatButton(bankWin.f, "Buy bag slot", 140, "SecureActionButtonTemplate")
-    sb:RegisterForClicks("AnyUp", "AnyDown")
-    sb:SetAttribute("type", "click")
-    sb:SetAttribute("clickbutton", target)
-    sb:SetPoint("BOTTOMRIGHT", bankWin.actionButton, "BOTTOMRIGHT")
-    sb:Hide()
-    bankWin.secureBuy = sb
+    if InCombatLockdown() then return nil end -- (during a fight the plain button just says "after the fight")
+    local sb = bankWin.secureBuy
+    if not sb then
+        local panel = BankFrame and BankFrame.BankPanel or _G.BankPanel
+        local target = (panel and panel.PurchaseButton) or _G.BankFramePurchaseButton
+        if not target then return nil end
+        sb = FlatButton(bankWin.f, "Buy bag slot", 140, "SecureActionButtonTemplate")
+        sb:RegisterForClicks("AnyUp", "AnyDown")
+        sb:SetAttribute("type", "click")
+        sb:SetAttribute("clickbutton", target)
+        sb:Hide()
+        bankWin.secureBuy = sb
+    end
+    -- in the window, where the plain footer button sits (anchored to the window, never to that button)
+    if sb:GetParent() ~= bankWin.f then sb:SetParent(bankWin.f) end
+    local _, _, _, x, y = bankWin.actionButton:GetPoint(1)
+    sb:ClearAllPoints()
+    sb:SetPoint("BOTTOMRIGHT", bankWin.f, "BOTTOMRIGHT", x or -10, y or 8)
     return sb
 end
+
+bankWin.combatWatch = CreateFrame("Frame")
+bankWin.combatWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
+bankWin.combatWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+bankWin.combatWatch:SetScript("OnEvent", function(_, event)
+    local sb = bankWin.secureBuy
+    if event == "PLAYER_REGEN_DISABLED" then
+        if sb then
+            sb:Hide()
+            sb:ClearAllPoints()
+            sb:SetParent(UIParent)
+        end
+    elseif bankWin.f:IsShown() then
+        UpdateBankFooter()
+    end
+end)
 
 ---------------------------------------------------------------------------
 -- Refresh
