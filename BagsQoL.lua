@@ -239,7 +239,8 @@ local function NewWindow(kind)
         w.sortButton = FlatButton(f, "Sort", 50)
         w.sortButton:SetPoint("RIGHT", w.viewButton, "LEFT", -4, 0)
         w.sortButton.tip = w.isBank and "Let the game tidy your bank." or "Let the game tidy your bags."
-        w.sortButton:SetScript("OnClick", function()
+        w.sortButton:SetScript("OnClick", function(self)
+            if self.disabled then return end -- the bank away from the banker: it can't be sorted
             PlaySound(SOUNDKIT and SOUNDKIT.UI_BAG_SORTING_01 or 852)
             if w.isBank then SortBank() else SortBagsFn() end
         end)
@@ -1628,7 +1629,14 @@ local function UpdateBankFooter()
         w.subtitle:SetText(("%s  ·  not seen yet"):format(UnitName("player")))
     end
     w.viewButton.text:SetText(db.view == "plain" and "Bag order" or "Sections")
-    if w.sortButton then w.sortButton:SetShown(bankLive) end
+    if w.sortButton then
+        -- away from the banker the game can't sort the bank: the button stays, greyed, and says why
+        local live = bankLive and atBank
+        w.sortButton.disabled = not live
+        w.sortButton:SetAlpha(live and 1 or 0.4)
+        w.sortButton.tip = live and "Let the game tidy your bank."
+            or "Sorting works only at the banker. This is your bank as it was at your last visit."
+    end
     local what, cost = BankPurchase()
     local buy = w.actionButton
     if what then

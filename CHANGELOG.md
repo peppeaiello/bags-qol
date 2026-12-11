@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.2
+- The bank's Sort button stays visible away from the banker, greyed out, and its tooltip says why.
+
 ## 1.3.1
 - Safer tooltips: if something goes wrong in Bags QoL's tooltip lines, the error is shown once and the tooltip keeps working.
 - Deposit materials and Take to sell no longer get stuck if one move fails.
