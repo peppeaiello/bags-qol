@@ -684,6 +684,21 @@ do
         end
     end
 
+    -- does any quest in your log ask for an item by this name? (the game's own objectives: a check
+    -- that doesn't depend on QuestieDB, done before anything is called safe to destroy)
+    local function LogAsksFor(itemName)
+        if not (itemName and C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo) then return false end
+        for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
+            local q = C_QuestLog.GetInfo(i)
+            if q and not q.isHeader and q.questID and C_QuestLog.GetQuestObjectives then
+                for _, o in ipairs(C_QuestLog.GetQuestObjectives(q.questID) or {}) do
+                    if o.type == "item" and o.text and o.text:find(itemName, 1, true) then return true end
+                end
+            end
+        end
+        return false
+    end
+
     -- one quest, for you: state = "log", "done", "closed", "other", "repeat" or "open"
     local function QuestState(qid)
         if InLog(qid) then return "log" end
@@ -791,10 +806,18 @@ do
             reason = nil
         elseif log > 0 then
             reason = "Keep: quest in your log."
-        elseif #rows == 0 and faction > 0 then
-            reason = "Can destroy: no quest for your faction uses it."
-        elseif #rows > 0 and open == 0 and finished > 0 then
-            reason = "Can destroy: its quests are done."
+        elseif (#rows == 0 and faction > 0) or (#rows > 0 and open == 0 and finished > 0) then
+            -- destroying is only ever suggested with all of QuestieDB read, and no quest in your log
+            -- asking for it by name (the game's own check, in case QuestieDB misses a link)
+            if not (lib and index) then
+                reason = startQuest and "Starts a quest." or nil
+            elseif LogAsksFor(itemName) then
+                reason = "Keep: quest in your log."
+            elseif #rows == 0 then
+                reason = "Can destroy: no quest for your faction uses it."
+            else
+                reason = "Can destroy: its quests are done."
+            end
         elseif #rows > 0 and open == 0 and finished == 0 and other > 0 then
             reason = "Not for you."
         elseif startQuest then
