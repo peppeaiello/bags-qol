@@ -1917,6 +1917,15 @@ local function AddVerdictLines(tooltip)
     local id = e.info and e.info.itemID
     local book = id and ns.PriceBook and ns.PriceBook()
     local price = book and book.items[id]
+    -- the lowest buyout found by your scans (each, and for the whole stack), on every label, Keep included
+    if price and tonumber(price.p) and price.p > 0 then
+        local n = e.info.stackCount or 1
+        local txt = ns.Money(price.p) .. " each"
+        if n > 1 then txt = txt .. "  (" .. ns.Money(price.p * n) .. ")" end
+        local age = price.t and (time() - price.t) / 86400
+        if age and age > (ns.OLD_DAYS or 3) then txt = txt .. (" |cff999999%dd old|r"):format(math.floor(age)) end
+        tooltip:AddDoubleLine("Auction price", txt, 0.6, 0.8, 1, 1, 1, 1)
+    end
     if price and price.n then
         if book.at and price.t and price.t < book.at then
             tooltip:AddLine("Not listed at the last scan.", 0.6, 0.8, 1)

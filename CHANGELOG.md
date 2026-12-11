@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.3.2
+- Item tooltips show the auction price from your scans on every item, Keep included (materials, dusts...).
 - The bank's Sort button stays visible away from the banker, greyed out, and its tooltip says why.
 
 ## 1.3.1
