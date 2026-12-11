@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.3 (not released yet)
+- The new-item glow is only on what you just got: one more Soul Shard no longer lights up all the others.
+
 ## 1.4.2
 - Make Room offers first the quest items whose quests are over for you (worth nothing), then the cheapest items in Sell.
 - Materials some quests still ask for show those quests in the tooltip; one a quest in your log needs is kept (Sell all leaves it alone). Needs QuestieDB.

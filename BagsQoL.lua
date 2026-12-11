@@ -800,14 +800,28 @@ end
 
 ---------------------------------------------------------------------------
 -- New items: a soft pulsing glow on items that arrived in your bags, until the mouse passes over them.
--- Saved per character, so it survives a reload.
+-- Saved per character, so it survives a reload. Each stack is new or not by itself: one more Soul Shard
+-- must not light up all the others.
 ---------------------------------------------------------------------------
-local function ClearNew(itemID)
-    if not (itemID and db.newItems and db.newItems[itemID]) then return end
-    db.newItems[itemID] = nil
+-- the stack in a bag slot: the game's own ID for it, which stays the same when it's moved or sorted
+-- (its place in the bags if the game doesn't give one)
+function ns.StackKey(bag, slot)
+    if C_Item and C_Item.GetItemGUID and ItemLocation and ItemLocation.CreateFromBagAndSlot then
+        local ok, guid = pcall(C_Item.GetItemGUID, ItemLocation:CreateFromBagAndSlot(bag, slot))
+        if ok and type(guid) == "string" then return guid end
+    end
+    return bag .. ":" .. slot
+end
+
+-- the mouse passed over one: the new ones of the same item are seen too
+local function ClearNew(hovered)
+    if not (hovered.newKey and db.newItems and db.newItems[hovered.newKey]) then return end
     for _, list in pairs(buttons) do
         for _, b in pairs(list) do
-            if b.itemID == itemID and b.newGlow then b.newGlow:Hide() b.newAnim:Stop() end
+            if b.newKey and b.itemID == hovered.itemID then
+                db.newItems[b.newKey] = nil
+                if b.newGlow then b.newGlow:Hide() b.newAnim:Stop() end
+            end
         end
     end
 end
@@ -864,7 +878,7 @@ local function NewButton(bag, slot)
     if not onUpdate then
         local enter = b:GetScript("OnEnter")
         b:SetScript("OnEnter", function(self, ...)
-            ClearNew(self.itemID)
+            ClearNew(self)
             if enter then return enter(self, ...) end
         end)
     end
@@ -880,7 +894,7 @@ local function NewButton(bag, slot)
         b:SetScript("OnUpdate", nil)
         local enter, leave = b:GetScript("OnEnter"), b:GetScript("OnLeave")
         b:SetScript("OnEnter", function(self, ...)
-            ClearNew(self.itemID)
+            ClearNew(self)
             self.zWait = 0
             self:SetScript("OnUpdate", self.zThrottled)
             if enter then return enter(self, ...) end
@@ -959,7 +973,8 @@ local function UpdateButton(b, e)
         end
     end
     -- new item glow
-    local isNew = info and db.newItems and db.newItems[info.itemID]
+    b.newKey = info and e and e.stackKey or nil
+    local isNew = b.newKey and db.newItems and db.newItems[b.newKey]
     if isNew then
         if not b.newGlow:IsShown() then b.newGlow:Show() b.newAnim:Play() end
     elseif b.newGlow:IsShown() then
@@ -1349,22 +1364,29 @@ local function Scan(force)
     wipe(entries)
     wipe(pending)
     ReadBags(entries, BAG_IDS, function(bag) return bag > 0 end)
-    -- new items: an item whose total count went up since the last look is new
-    local counts = {}
+    -- new items: when you have more of an item than at the last look, its stacks that weren't there
+    -- or that grew are new (having more is asked first: splitting a stack makes nothing new)
+    local counts, stacks = {}, {}
     for _, e in ipairs(entries) do
         if e.info and e.info.itemID then
-            counts[e.info.itemID] = (counts[e.info.itemID] or 0) + (e.info.stackCount or 1)
+            local n = e.info.stackCount or 1
+            counts[e.info.itemID] = (counts[e.info.itemID] or 0) + n
+            e.stackKey = ns.StackKey(e.bag, e.slot)
+            stacks[e.stackKey] = n
         end
     end
-    if db.known then -- (the very first look marks nothing)
-        for id, n in pairs(counts) do
-            if n > (db.known[id] or 0) then db.newItems[id] = true end
+    if db.known and db.stacks then -- (the very first look marks nothing)
+        for _, e in ipairs(entries) do
+            local id = e.stackKey and e.info.itemID
+            if id and counts[id] > (db.known[id] or 0) and stacks[e.stackKey] > (db.stacks[e.stackKey] or 0) then
+                db.newItems[e.stackKey] = true
+            end
         end
     end
-    for id in pairs(db.newItems) do
-        if not counts[id] then db.newItems[id] = nil end -- gone from the bags
+    for key in pairs(db.newItems) do
+        if not stacks[key] then db.newItems[key] = nil end -- gone from the bags
     end
-    db.known = counts
+    db.known, db.stacks = counts, stacks
     SaveCounts("bags", counts)
     SaveBagsCopy()
     MarkRoom()
