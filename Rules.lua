@@ -423,6 +423,10 @@ function ns.Evaluate(info, isQuest)
         if equipLoc == "INVTYPE_BODY" or equipLoc == "INVTYPE_TABARD" then
             return "K", "Shirt or tabard: kept for looks.", 0
         end
+        -- every class can use a fishing pole (only Fishing skill is needed)
+        if classID == 2 and subclassID == 20 then
+            return "K", "Fishing pole: kept.", 0
+        end
         local slots = SLOTS[equipLoc]
         local allowed = (classID == 2 and WEAPON or ARMOR)[ctx.class]
         local usable = slots and allowed and allowed[subclassID]
