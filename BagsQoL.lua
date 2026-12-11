@@ -134,7 +134,9 @@ local function FlatButton(parent, text, width, template)
         end
     end)
     b:SetScript("OnLeave", function(self)
-        if self.active then self:SetBackdropColor(0.32, 0.26, 0.15, 0.95) else self:SetBackdropColor(0.15, 0.13, 0.10, 0.95) end
+        if self.active then self:SetBackdropColor(0.32, 0.26, 0.15, 0.95)
+        elseif self.plain then self:SetBackdropColor(0, 0, 0, 0) -- (menu rows)
+        else self:SetBackdropColor(0.15, 0.13, 0.10, 0.95) end
         GameTooltip:Hide()
     end)
     return b
@@ -1759,13 +1761,20 @@ charMenu.rows = {}
 local function OpenCharMenu()
     local list = CharList()
     local myRealm = ns.Realm and ns.Realm() or ""
-    local ROW_W, ROW_H = 190, 20
+    local ROW_H, PADM = 20, 5
+    local widest = 0
     for i, c in ipairs(list) do
         local row = charMenu.rows[i]
         if not row then
-            row = FlatButton(charMenu, "", ROW_W)
-            row:SetHeight(ROW_H - 2)
-            row:SetPoint("TOPLEFT", 6, -6 - (i - 1) * ROW_H)
+            -- plain menu rows: no button border, text on the left, a soft highlight under the mouse
+            row = FlatButton(charMenu, "", 100)
+            row:SetHeight(ROW_H)
+            row:SetBackdropBorderColor(0, 0, 0, 0)
+            row.plain = true
+            row.text:ClearAllPoints()
+            row.text:SetPoint("LEFT", 8, 0)
+            row:SetPoint("TOPLEFT", PADM, -PADM - (i - 1) * ROW_H)
+            row:SetPoint("RIGHT", charMenu, "RIGHT", -PADM, 0)
             row:SetScript("OnClick", function(self)
                 charMenu:Hide()
                 if ns.SetView then ns.SetView(self.zKey) end
@@ -1784,10 +1793,14 @@ local function OpenCharMenu()
         SetActive(row, (viewKey == c.key) or (c.me and not viewKey))
         -- (after SetActive, which sets its own text colour): the class colour
         if cc then row.text:SetTextColor(cc.r, cc.g, cc.b) else row.text:SetTextColor(0.9, 0.9, 0.9) end
+        if not row.active then row:SetBackdropColor(0, 0, 0, 0) end -- (only the shown character is lit)
+        widest = math.max(widest, row.text:GetStringWidth() or 0)
         row:Show()
     end
     for i = #list + 1, #charMenu.rows do charMenu.rows[i]:Hide() end
-    charMenu:SetSize(ROW_W + 12, #list * ROW_H + 10)
+    -- as wide as the longest name, with the same margin on every side (bottom border included)
+    charMenu:SetSize(math.max(120, math.ceil(widest) + 16 + PADM * 2), #list * ROW_H + PADM * 2)
+    charMenu:SetFrameLevel(f:GetFrameLevel() + 50)
     charMenu:Show()
 end
 
