@@ -1042,9 +1042,11 @@ local tries = {}    -- itemID -> how many times we waited for it (some items nev
 local MAX_TRIES = 3
 
 -- gives an entry its label, reason and value
-local function Judge(e, info, isQuest)
+-- isQuest: the game marks it as a quest item; questID: the quest it starts (a letter, a head...)
+local function Judge(e, info, isQuest, questID)
     e.info = info
-    local verdict, reason, value, loading, upgrade = ns.Evaluate(info, isQuest)
+    e.quest = (isQuest or questID) and true or nil
+    local verdict, reason, value, loading, upgrade = ns.Evaluate(info, e.quest, questID and true or nil)
     e.upgrade = upgrade or nil
     if loading and (tries[info.itemID] or 0) < MAX_TRIES then
         pending[info.itemID] = true
@@ -1192,7 +1194,8 @@ local function SaveBank()
         if info then
             slots[#slots + 1] = { bag = e.bag, slot = e.slot, id = info.itemID, link = info.hyperlink,
                 count = info.stackCount, icon = info.iconFileID, q = info.quality,
-                bound = info.isBound or nil, loot = info.hasLoot or nil, novalue = info.hasNoValue or nil }
+                bound = info.isBound or nil, loot = info.hasLoot or nil, novalue = info.hasNoValue or nil,
+                quest = e.quest }
         end
     end
     BagsQoLDB.banks[BankKey()] = { t = time(), bags = bags, slots = slots, bagItems = bagItems }
@@ -1215,7 +1218,7 @@ local function FromSaved(list, saved)
             local s = byBag[b.id] and byBag[b.id][slot]
             if s and s.id then
                 Judge(e, { itemID = s.id, hyperlink = s.link, stackCount = s.count, iconFileID = s.icon,
-                    quality = s.q, isBound = s.bound, hasLoot = s.loot, hasNoValue = s.novalue }, false)
+                    quality = s.q, isBound = s.bound, hasLoot = s.loot, hasNoValue = s.novalue }, s.quest)
                 -- another character's items: "better than what you wear" would compare with your gear
                 if viewKey then e.upgrade = nil end
             end
@@ -1263,9 +1266,11 @@ local function SaveBagsCopy(force)
             for slot = 1, size do
                 local info = SlotInfo(bag, slot)
                 if info and info.itemID then
+                    local isQuest, questID = QuestInfo(bag, slot)
                     slots[#slots + 1] = { bag = bag, slot = slot, id = info.itemID, link = info.hyperlink,
                         count = info.stackCount, icon = info.iconFileID, q = info.quality,
-                        bound = info.isBound or nil, loot = info.hasLoot or nil, novalue = info.hasNoValue or nil }
+                        bound = info.isBound or nil, loot = info.hasLoot or nil, novalue = info.hasNoValue or nil,
+                        quest = (isQuest or questID) and true or nil }
                 end
             end
         end
@@ -2726,17 +2731,63 @@ end
 end -- (do: Lua allows only 200 locals at the top of a file)
 
 ---------------------------------------------------------------------------
--- Tooltip: our label and its reason under the item's own lines
+-- Tooltip: all our lines sit in one section of the item's tooltip, under a gold "Bags QoL" title
+-- between two thin lines. The title row is an empty tooltip line with the title and lines drawn on it.
 ---------------------------------------------------------------------------
+local function BeginSection(tooltip)
+    if tooltip.zBQOpen then return end
+    tooltip.zBQOpen = true
+    tooltip:AddLine(" ")
+    local name = tooltip.GetName and tooltip:GetName()
+    local row = name and _G[name .. "TextLeft" .. tooltip:NumLines()]
+    local d = tooltip.zBQDivider
+    if not d then
+        d = CreateFrame("Frame", nil, tooltip)
+        d:SetHeight(12)
+        d.title = d:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        d.title:SetPoint("CENTER")
+        d.title:SetText("Bags QoL")
+        d.title:SetTextColor(0.83, 0.66, 0.29)
+        d.left = d:CreateTexture(nil, "ARTWORK")
+        d.right = d:CreateTexture(nil, "ARTWORK")
+        for _, t in ipairs({ d.left, d.right }) do
+            t:SetColorTexture(0.83, 0.66, 0.29, 0.8)
+            t:SetHeight(1)
+        end
+        d.left:SetPoint("LEFT", d, "LEFT")
+        d.left:SetPoint("RIGHT", d.title, "LEFT", -6, 0)
+        d.right:SetPoint("LEFT", d.title, "RIGHT", 6, 0)
+        d.right:SetPoint("RIGHT", d, "RIGHT")
+        tooltip.zBQDivider = d
+        -- gone with the tooltip's lines
+        tooltip:HookScript("OnTooltipCleared", function(self)
+            self.zBQOpen = nil
+            self.zBQDivider:Hide()
+        end)
+    end
+    if not row then
+        -- (a tooltip without named lines: a plain title line instead)
+        d:Hide()
+        tooltip:AddLine("Bags QoL", 0.83, 0.66, 0.29)
+        return
+    end
+    d:ClearAllPoints()
+    d:SetPoint("LEFT", row, "LEFT", 0, 0)
+    d:SetPoint("RIGHT", tooltip, "RIGHT", -10, 0)
+    d:SetFrameLevel(tooltip:GetFrameLevel() + 1)
+    d:Show()
+end
+
+-- our label and its reason
 local function AddVerdictLines(tooltip)
     local owner = tooltip:GetOwner()
     local e = owner and owner.zEntry
     if not e or not e.verdict or not AnyShown() then return end
     local v = ns.VERDICT[e.verdict]
     local c = v.color
-    tooltip:AddLine(" ")
+    BeginSection(tooltip)
     local right = (e.value and e.value > 0) and ns.Money(e.value) or ""
-    tooltip:AddDoubleLine("Bags QoL: " .. v.label .. (e.manual and " (set by you)" or ""), right, c[1], c[2], c[3], 1, 1, 1)
+    tooltip:AddDoubleLine(v.label .. (e.manual and " (set by you)" or ""), right, c[1], c[2], c[3], 1, 1, 1)
     if e.reason then tooltip:AddLine(e.reason, 0.8, 0.8, 0.8, true) end
     if e.boe and e.verdict == "A" then
         tooltip:AddLine("Unbound: sell it before you equip it.", 0.4, 0.9, 1, true)
@@ -2867,7 +2918,7 @@ local function AddOwnedLines(tooltip, data)
         if a.me ~= b.me then return a.me end
         return a.n > b.n
     end)
-    tooltip:AddLine(" ")
+    BeginSection(tooltip)
     for _, r in ipairs(rows) do
         local cc = r.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[r.class]
         local cr, cg, cb = cc and cc.r or 0.8, cc and cc.g or 0.8, cc and cc.b or 0.8
@@ -2940,7 +2991,7 @@ local function AddSellLines(tooltip)
     local o = ns.SellOptions(link, e and e.info and e.info.isBound)
     if not o then return end
     local M = ns.Money
-    tooltip:AddLine(" ")
+    BeginSection(tooltip)
     -- disenchant materials
     if o.rows then
         if o.skill < o.needSkill then
@@ -2957,7 +3008,8 @@ local function AddSellLines(tooltip)
             end
         end
     end
-    -- the three choices, per item
+    -- the three choices, per item (not when the vendor is the only one: it would just repeat its price)
+    if o.bound and not o.deNet then tooltip:Show() return end
     tooltip:AddDoubleLine("Vendor", M(o.vendor), 0.8, 0.8, 0.8, 1, 1, 1)
     if o.bound then
         tooltip:AddDoubleLine("Auction", "soulbound", 0.8, 0.8, 0.8, 0.6, 0.6, 0.6)

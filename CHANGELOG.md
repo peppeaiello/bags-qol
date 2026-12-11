@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2 (not released yet)
+- Item tooltips: all Bags QoL lines are grouped under a gold "Bags QoL" title; the label line no longer repeats "Bags QoL:".
+- Soulbound items you can only sell to a vendor no longer repeat the vendor price in a Vendor / Auction / Best comparison.
+- Items that start a quest always go to Quest (also in saved banks and other characters' bags).
+
 ## 1.4.1
 - Item tooltips: soulbound items say so instead of "No auction price"; the vendor price of one and of the whole stack; characters with the same name show their realm; "Total on account"; "Alt+click to change the label" moved to the bottom.
 - Buying a bank bag slot no longer shows "BagsQoL has been blocked from an action only available to the Blizzard UI": Buy bag slot now presses the game's own Purchase button for you, so the game just asks you to confirm, with the price (the game's bank window stays out of sight).

@@ -393,7 +393,7 @@ end
 -- The verdict of one bag slot
 -- info: C_Container item info; quest: true when the game marks it as a quest item
 ---------------------------------------------------------------------------
-function ns.Evaluate(info, isQuest)
+function ns.Evaluate(info, isQuest, startsQuest)
     local itemID, link, count = info.itemID, info.hyperlink, info.stackCount or 1
     local name, _, quality, itemLevel, minLevel, _, _, _, equipLoc, _, sellPrice, classID, subclassID = GetInfo(link or itemID)
     if not name then return "K", "Loading item data...", 0, true end
@@ -401,6 +401,9 @@ function ns.Evaluate(info, isQuest)
     local vendor = (info.hasNoValue and 0) or sellPrice or 0
     local bound = info.isBound and true or false
 
+    if startsQuest then
+        return "Q", "Starts a quest.", 0
+    end
     if isQuest or classID == 12 then
         return "Q", "Quest item: RestedXP and your quests decide when it goes.", 0
     end
