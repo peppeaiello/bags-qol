@@ -12,6 +12,7 @@
 - Does it really sell? Items in Auction get a dot from your scans: green sells fast, yellow slowly, red hardly ever. The tooltip says how many go a day and how many are listed.
 - The Disenchant section shows what its items are worth in materials; hover its title to see all the materials you'll get, with icons.
 - Old prices: when you open the auction house and your last scan is more than 3 days old (or you never scanned), a reminder appears and the Scan tab glows.
+- The window header is tidier: Bank, Options, Sort and Sections are now small icons (their name shows on hover), the close button sits inside the header, and nothing overlaps in a narrow window.
 
 ## 1.3.2
 - Item tooltips show the auction price from your scans on every item, Keep included (materials, dusts...).
