@@ -150,6 +150,36 @@ local function CompareSales(snaps, watch, found)
     end
 end
 
+-- Does it really sell? Auctions gone per day against auctions listed (both counted in auctions).
+-- An auction that never sells still disappears when it expires (12-48 hours), so about one
+-- "gone" a day per listed auction is what expiry alone gives: clearly more means buyers take
+-- them before they expire, clearly less means they sit there.
+-- { level = "fast" | "slow" | "rare", perDay, listed } or nil when the scans don't cover enough time.
+local LIQ_MIN_HOURS = 12
+function ns.Liquidity(itemID)
+    local w = SalesBook()[itemID]
+    if not (w and w.log and #w.log > 0 and w.snap) then return nil end
+    local gone, covered = 0, 0
+    for _, r in ipairs(w.log) do
+        gone = gone + (r.n or 0)
+        covered = covered + math.max(0, (r.t or 0) - (r.from or 0))
+    end
+    if covered < LIQ_MIN_HOURS * 3600 then return nil end
+    local listed = 0
+    for _, n in pairs(w.snap) do listed = listed + n end
+    local perDay = gone / (covered / 86400)
+    local ratio = perDay / math.max(listed, 1)
+    local level
+    if ratio >= 1.5 and perDay >= 1 then
+        level = "fast"
+    elseif ratio < 0.5 or perDay < 0.3 then
+        level = "rare"
+    else
+        level = "slow"
+    end
+    return { level = level, perDay = perDay, listed = listed }
+end
+
 -- true when the next scan will compare this item (it was followed at a recent scan)
 function ns.SalesPending(itemID)
     local w = SalesBook()[itemID]
@@ -297,7 +327,10 @@ local function Finish(found, rows, snaps, watch)
         CompareSales(snaps, watch, found)
     end
     -- items not listed now keep their old price and date, so you can see how old it is
-    if count > 0 then book.at, book.lastCount, book.lastRows = now, count, rows end
+    if count > 0 then
+        book.at, book.lastCount, book.lastRows = now, count, rows
+        if ns.StopGlow then ns.StopGlow() end -- fresh prices: no more reminder
+    end
     scan = nil
     if count > 0 then
         doneText = ("Done: %s prices"):format(Num(count))
@@ -384,13 +417,57 @@ local function StartReading()
     reader:Show()
 end
 
+---------------------------------------------------------------------------
+-- Old prices: when you open the auction house and the last scan is older than OLD_DAYS (or there is
+-- none), one line in chat and the Scan button glows, until you scan or close the auction house.
+---------------------------------------------------------------------------
+local function Glow(on)
+    if not button then return end
+    if on and not button.zGlow then
+        local g = button:CreateTexture(nil, "OVERLAY")
+        g:SetTexture("Interface\\Buttons\\UI-Panel-Button-Glow")
+        g:SetTexCoord(0, 0.75, 0, 0.609375)
+        g:SetBlendMode("ADD")
+        g:SetPoint("TOPLEFT", -10, 8)
+        g:SetPoint("BOTTOMRIGHT", 10, -8)
+        g:SetVertexColor(1, 0.8, 0.3)
+        local anim = g:CreateAnimationGroup()
+        anim:SetLooping("BOUNCE")
+        local a = anim:CreateAnimation("Alpha")
+        a:SetFromAlpha(0.25)
+        a:SetToAlpha(1)
+        a:SetDuration(0.8)
+        button.zGlow, button.zGlowAnim = g, anim
+    end
+    if not button.zGlow then return end
+    button.zGlow:SetShown(on)
+    if on then button.zGlowAnim:Play() else button.zGlowAnim:Stop() end
+end
+
+function ns.StopGlow() Glow(false) end
+
+function ns.RemindOldPrices()
+    if scan then Glow(false) return end -- a scan is already running
+    local book = ns.PriceBook()
+    local days = book.at and (time() - book.at) / 86400
+    if days and days <= ns.OLD_DAYS then Glow(false) return end
+    if days then
+        print(("|cffd4a84bBags QoL|r: your auction prices are %d days old: press Scan (the tab under this window)."):format(math.floor(days)))
+    else
+        print("|cffd4a84bBags QoL|r: no auction prices yet: press Scan (the tab under this window) to read them.")
+    end
+    Glow(true)
+end
+
 local events = CreateFrame("Frame")
 events:SetScript("OnEvent", function(_, event)
     if event == "REPLICATE_ITEM_LIST_UPDATE" and scan and not scan.reading then
         scan.lastData = GetTime()
     elseif event == "AUCTION_HOUSE_SHOW" then
         ns.MakeScanButton()
+        if ns.RemindOldPrices then pcall(ns.RemindOldPrices) end
     elseif event == "AUCTION_HOUSE_CLOSED" then
+        if ns.StopGlow then ns.StopGlow() end
         if scan and not scan.reading then scan = nil end
         if scan and scan.reading then scan.closed = true end
     end
@@ -439,6 +516,7 @@ function ns.StartScan()
         return
     end
     scan = { started = GetTime() }
+    if ns.StopGlow then ns.StopGlow() end
     SetStatus("Waiting for the auction house...")
     local ok = pcall(A.ReplicateItems)
     if not ok then

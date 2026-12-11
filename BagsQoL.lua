@@ -402,13 +402,11 @@ local function NewWindow(kind)
         w.UpdateScroll()
     end
 
-    if w.isBank then
-        -- shown when there is nothing to show yet
-        w.emptyNote = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-        w.emptyNote:SetPoint("TOP", 0, -HEADER - 30)
-        w.emptyNote:SetWidth(300)
-        w.emptyNote:Hide()
-    end
+    -- shown when there is nothing to show yet
+    w.emptyNote = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    w.emptyNote:SetPoint("TOP", 0, -HEADER - 30)
+    w.emptyNote:SetWidth(300)
+    w.emptyNote:Hide()
     return w
 end
 
@@ -564,8 +562,18 @@ local function GetHeader(w, i)
         PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
         ns.LayoutWindow(w)
     end)
-    h:SetScript("OnEnter", function(self) self.label:SetAlpha(0.75) end)
-    h:SetScript("OnLeave", function(self) self.label:SetAlpha(1) end)
+    h:SetScript("OnEnter", function(self)
+        self.label:SetAlpha(0.75)
+        if self.tipFn then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            local ok = pcall(self.tipFn, GameTooltip)
+            if ok then GameTooltip:Show() else GameTooltip:Hide() end
+        end
+    end)
+    h:SetScript("OnLeave", function(self)
+        self.label:SetAlpha(1)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     h.bar = h:CreateTexture(nil, "ARTWORK")
     h.bar:SetPoint("LEFT", h.toggle, "RIGHT", 6, 0)
     h.bar:SetSize(3, 14)
@@ -658,7 +666,23 @@ local function AddBadge(b)
     b.roomNum:SetPoint("CENTER", b.roomRing, "CENTER", 0, 0)
     b.roomNum:SetDrawLayer("OVERLAY", 7)
     b.roomNum:SetTextColor(1, 0.65, 0.25)
+    -- Auction: green sells fast, yellow slowly, red hardly ever (from your scans)
+    b.sellDot = b:CreateTexture(nil, "OVERLAY", nil, 7)
+    b.sellDot:SetTexture(CIRCLE)
+    b.sellDot:SetSize(9, 9)
+    b.sellDot:SetPoint("TOPRIGHT", -3, -3)
+    b.sellDot:Hide()
+    b.sellRim = b:CreateTexture(nil, "OVERLAY", nil, 6)
+    b.sellRim:SetTexture(CIRCLE)
+    b.sellRim:SetSize(12, 12)
+    b.sellRim:SetPoint("CENTER", b.sellDot, "CENTER")
+    b.sellRim:SetVertexColor(0, 0, 0, 0.9)
+    b.sellRim:Hide()
 end
+
+local LIQ_COLOR = { fast = { 0.25, 0.95, 0.3 }, slow = { 1, 0.85, 0.2 }, rare = { 1, 0.3, 0.25 } }
+local LIQ_TEXT = { fast = "fast", slow = "slowly", rare = "hardly ever" }
+ns.LIQ_COLOR, ns.LIQ_TEXT = LIQ_COLOR, LIQ_TEXT
 
 -- item level, upgrade arrow, BoE and the Make Room number on one icon
 local function ShowOverlays(b, e)
@@ -677,7 +701,13 @@ local function ShowOverlays(b, e)
     b.roomNum:SetShown(room ~= nil)
     b.roomRing:SetShown(room ~= nil)
     b.roomDisc:SetShown(room ~= nil)
-    b.upArrow:SetShown(gear and e.upgrade and not room and true or false)
+    local arrow = gear and e.upgrade and not room and true or false
+    b.upArrow:SetShown(arrow)
+    local liq = not arrow and e and e.info and e.verdict == "A" and e.liq
+    local lc = liq and LIQ_COLOR[liq.level]
+    if lc then b.sellDot:SetVertexColor(lc[1], lc[2], lc[3]) end
+    b.sellDot:SetShown(lc ~= nil)
+    b.sellRim:SetShown(lc ~= nil)
 end
 
 ---------------------------------------------------------------------------
@@ -883,7 +913,12 @@ local function GetGhost(w, i)
         local e = self.zEntry
         if not (e and e.info) then return end
         if IsAltKeyDown() then
-            ns.CycleManual(e.info.itemID)
+            -- labels belong to the character you play: not from another character's bags
+            if ns.ViewingAlt and ns.ViewingAlt() then
+                print("|cffd4a84bBags QoL|r: labels can be changed only on your own items.")
+            else
+                ns.CycleManual(e.info.itemID)
+            end
         elseif e.info.hyperlink then
             HandleModifiedItemClick(e.info.hyperlink)
         end
@@ -934,6 +969,11 @@ local function Judge(e, info, isQuest)
         local vendor = select(11, ns.GetInfo(info.hyperlink or info.itemID)) or 0
         local ah = ns.AuctionPrice(info.itemID)
         e.value = (manual == "A" and ah and ah * (info.stackCount or 1)) or vendor * (info.stackCount or 1)
+        if manual == "D" then
+            -- worth in materials, like the automatic Disenchant label (0 when it can't be disenchanted)
+            local o = ns.SellOptions and ns.SellOptions(info.hyperlink, info.isBound)
+            e.value = o and o.de or 0
+        end
     else
         e.verdict, e.reason, e.value = verdict, reason, value or 0
     end
@@ -956,6 +996,8 @@ local function Judge(e, info, isQuest)
             e.boe = (bindType == 2 and not info.isBound) or nil
         end
     end
+    -- Auction: does it really sell? (a coloured dot on the icon)
+    e.liq = (e.verdict == "A" and ns.Liquidity) and ns.Liquidity(info.itemID) or nil
 end
 
 -- Keep is shown in groups (greens of different shades)
@@ -1009,8 +1051,20 @@ local function BankKey()
     return UnitName("player") .. "-" .. realm
 end
 
+-- Looking at another character ("Name-Realm"), or nil for yourself. Both windows then show what
+-- was saved for that character, read-only.
+local viewKey = nil
+function ns.ViewingAlt() return viewKey ~= nil end
+
+local function ViewName(key)
+    key = key or viewKey
+    if not key then return UnitName("player") end
+    local c = BagsQoLDB and BagsQoLDB.inv and BagsQoLDB.inv[key]
+    return (c and c.name) or key:match("^([^-]+)") or key
+end
+
 local function SavedBank()
-    return BagsQoLDB and BagsQoLDB.banks and BagsQoLDB.banks[BankKey()]
+    return BagsQoLDB and BagsQoLDB.banks and BagsQoLDB.banks[viewKey or BankKey()]
 end
 
 -- How many of each item every character has, for the tooltips: BagsQoLDB.inv["Name-Realm"] = { bags = {}, bank = {} }
@@ -1059,17 +1113,8 @@ local function SaveBank()
     SaveCounts("bank", counts)
 end
 
-local function ScanBank()
-    wipe(bankEntries)
-    if atBank then
-        bankLive = true
-        ReadBags(bankEntries, BankBags(), function(bag) return bag ~= BANK_ID end)
-        SaveBank()
-        return
-    end
-    bankLive = false
-    local saved = SavedBank()
-    if not saved then return end
+-- picture entries (ghosts) from a saved copy { bags = { {id, size, name, family} }, slots = { ... } }
+local function FromSaved(list, saved)
     local byBag = {}
     for _, s in ipairs(saved.slots or {}) do
         byBag[s.bag] = byBag[s.bag] or {}
@@ -1083,10 +1128,72 @@ local function ScanBank()
             if s and s.id then
                 Judge(e, { itemID = s.id, hyperlink = s.link, stackCount = s.count, iconFileID = s.icon,
                     quality = s.q, isBound = s.bound, hasLoot = s.loot, hasNoValue = s.novalue }, false)
+                -- another character's items: "better than what you wear" would compare with your gear
+                if viewKey then e.upgrade = nil end
             end
-            bankEntries[#bankEntries + 1] = e
+            list[#list + 1] = e
         end
     end
+end
+
+local function ScanBank()
+    wipe(bankEntries)
+    if atBank and not viewKey then
+        bankLive = true
+        ReadBags(bankEntries, BankBags(), function(bag) return bag ~= BANK_ID end)
+        SaveBank()
+        return
+    end
+    bankLive = false
+    local saved = SavedBank()
+    if not saved then return end
+    FromSaved(bankEntries, saved)
+end
+
+---------------------------------------------------------------------------
+-- Your bags are saved too (BagsQoLDB.inv["Name-Realm"].bagsCopy, and your gold), so your other
+-- characters can look at them. Saved when you log in and out, and while the bags window is open.
+---------------------------------------------------------------------------
+local function SaveBagsCopy(force)
+    local realm = ns.Realm and ns.Realm() or ""
+    local name = UnitName("player")
+    if realm == "" or not name then return end
+    BagsQoLDB = BagsQoLDB or {}
+    BagsQoLDB.inv = BagsQoLDB.inv or {}
+    local key = BankKey()
+    local me = BagsQoLDB.inv[key] or {}
+    BagsQoLDB.inv[key] = me
+    if not force and me.bagsCopy and time() - (me.bagsCopy.t or 0) < 30 then return end
+    me.name, me.realm, me.class = name, realm, select(2, UnitClass("player"))
+    local bags, slots = {}, {}
+    for _, bag in ipairs(BAG_IDS) do
+        local size = NumSlots(bag)
+        if size > 0 then
+            local special = bag > 0 and BagFamily(bag) ~= 0
+            bags[#bags + 1] = { id = bag, size = size, name = special and BagName(bag) or nil,
+                family = special and BagFamily(bag) or nil }
+            for slot = 1, size do
+                local info = SlotInfo(bag, slot)
+                if info and info.itemID then
+                    slots[#slots + 1] = { bag = bag, slot = slot, id = info.itemID, link = info.hyperlink,
+                        count = info.stackCount, icon = info.iconFileID, q = info.quality,
+                        bound = info.isBound or nil, loot = info.hasLoot or nil, novalue = info.hasNoValue or nil }
+                end
+            end
+        end
+    end
+    if #bags == 0 then return end -- (bags not loaded yet)
+    me.bagsCopy = { t = time(), bags = bags, slots = slots }
+    me.money = GetMoney()
+end
+ns.SaveBagsCopy = SaveBagsCopy
+
+-- the other character's bags, rebuilt from its saved copy
+local altEntries = {}
+local function BuildAltEntries()
+    wipe(altEntries)
+    local c = viewKey and BagsQoLDB and BagsQoLDB.inv and BagsQoLDB.inv[viewKey]
+    if c and c.bagsCopy then FromSaved(altEntries, c.bagsCopy) end
 end
 
 ---------------------------------------------------------------------------
@@ -1156,6 +1263,7 @@ local function Scan(force)
     end
     db.known = counts
     SaveCounts("bags", counts)
+    SaveBagsCopy()
     MarkRoom()
 end
 
@@ -1200,6 +1308,7 @@ local function LayoutWindow(w)
         local h = GetHeader(w, usedHeaders)
         local closed = key and db.collapsed[key] or false
         h.key = key
+        h.tipFn = nil
         h.toggleH:SetVertexColor(color[1], color[2], color[3], 0.9)
         h.toggleV:SetVertexColor(color[1], color[2], color[3], 0.9)
         h.toggleV:SetShown(closed)
@@ -1241,17 +1350,21 @@ local function LayoutWindow(w)
         end
     end
 
-    local shown = w.isBank and bankEntries or entries
+    local shown = w.isBank and bankEntries or (viewKey and altEntries or entries)
     if w.emptyNote then
         local note
-        if #shown == 0 then
+        if #shown == 0 and w.isBank then
             if bankLive then
                 note = "Your bank has no space yet: buy a bag slot with the button below."
             elseif SavedBank() then
-                note = "At your last visit your bank had no space yet."
+                note = "At the last visit this bank had no space yet."
+            elseif viewKey then
+                note = ("%s hasn't visited a banker since Bags QoL was installed."):format(ViewName())
             else
                 note = "Visit a banker once with this character:\nfrom then on you can see your bank here, anywhere."
             end
+        elseif #shown == 0 and viewKey then
+            note = ("%s's bags aren't saved yet:\nlog in with %s once and they will be."):format(ViewName(), ViewName())
         end
         w.emptyNote:SetText(note or "")
         w.emptyNote:SetShown(note ~= nil)
@@ -1280,7 +1393,11 @@ local function LayoutWindow(w)
                 local total = 0
                 for _, e in ipairs(list) do total = total + (e.value or 0) end
                 local valueText = ("%d item%s"):format(#list, #list == 1 and "" or "s")
-                if total > 0 and k ~= "K" and k ~= "Q" then valueText = valueText .. "  ·  " .. ns.Money(total) end
+                if total > 0 and k == "D" then
+                    valueText = valueText .. "  ·  ~" .. ns.Money(total) -- (in materials: hover the title)
+                elseif total > 0 and k ~= "K" and k ~= "Q" then
+                    valueText = valueText .. "  ·  " .. ns.Money(total)
+                end
                 if k == "K" and not db.keepOneGroup then
                     -- Keep in groups: Gear, Consumables, Materials, Other (Options can turn it off)
                     local byGroup = {}
@@ -1298,7 +1415,12 @@ local function LayoutWindow(w)
                     end
                 else
                     local closed = Header(v.label, v.color, valueText, k)
-                    if k == "D" and not w.isBank then dHeader = w.headers[usedHeaders] end
+                    if k == "D" then
+                        -- hover the title: what all of them give together
+                        local dList = list
+                        w.headers[usedHeaders].tipFn = function(tt) ns.DisenchantSummary(tt, dList) end
+                        if not w.isBank then dHeader = w.headers[usedHeaders] end
+                    end
                     if not closed then Grid(list) end
                 end
             end
@@ -1345,9 +1467,11 @@ local function LayoutWindow(w)
     w.f:SetSize(frameW, frameH)
     content:SetSize(viewW, math.max(y, 1))
     w.hint:SetShown(frameW >= 430 and not w.actionButton:IsShown() and not (w.isBank and bankLive and atBank)
-        and not (w.roomButton and w.roomButton:IsShown()) and not (w.buyButton and w.buyButton:IsShown()))
+        and not (w.roomButton and w.roomButton:IsShown()) and not (w.buyButton and w.buyButton:IsShown())
+        and not (w.backButton and w.backButton:IsShown()))
     w.UpdateScroll()
-    if not w.isBank and ns.PlaceDisenchant then ns.PlaceDisenchant(dHeader) end
+    -- (never on another character's bags: the button disenchants your own items)
+    if not w.isBank and ns.PlaceDisenchant then ns.PlaceDisenchant((not viewKey) and dHeader or nil) end
 end
 ns.LayoutWindow = LayoutWindow
 
@@ -1596,16 +1720,150 @@ local function NoteSold(itemID)
     lastBatch[itemID] = (lastBatch[itemID] or 0) + 1
 end
 
+---------------------------------------------------------------------------
+-- Your other characters: click the name under the title to pick one. Both windows then show its
+-- bags and bank as they were saved (read-only); Back returns to yours.
+---------------------------------------------------------------------------
+local ARROW = " |TInterface\\Buttons\\Arrow-Down-Up:12:12:0:-2|t"
+
+-- every character Bags QoL has seen: you first, then the others by name
+local function CharList()
+    local out, mine = {}, BankKey()
+    for key, c in pairs(BagsQoLDB and BagsQoLDB.inv or {}) do
+        if type(c) == "table" and c.name then
+            out[#out + 1] = { key = key, name = c.name, realm = c.realm, class = c.class, me = key == mine,
+                saved = c.bagsCopy and c.bagsCopy.t }
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.me ~= b.me then return a.me end
+        return a.name < b.name
+    end)
+    return out
+end
+
+local charButton = CreateFrame("Button", nil, f)
+charButton:SetPoint("TOPLEFT", bagWin.subtitle, "TOPLEFT", -2, 2)
+charButton:SetSize(120, 16)
+
+local charMenu = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+charMenu:SetFrameStrata("DIALOG")
+charMenu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+charMenu:SetBackdropColor(0.07, 0.07, 0.09, 0.97)
+charMenu:SetBackdropBorderColor(0.60, 0.48, 0.25, 0.9)
+charMenu:SetPoint("TOPLEFT", bagWin.subtitle, "BOTTOMLEFT", -4, -4)
+charMenu:Hide()
+charMenu:EnableMouse(true) -- clicks between the rows don't reach the items underneath
+charMenu.rows = {}
+
+local function OpenCharMenu()
+    local list = CharList()
+    local myRealm = ns.Realm and ns.Realm() or ""
+    local ROW_W, ROW_H = 190, 20
+    for i, c in ipairs(list) do
+        local row = charMenu.rows[i]
+        if not row then
+            row = FlatButton(charMenu, "", ROW_W)
+            row:SetHeight(ROW_H - 2)
+            row:SetPoint("TOPLEFT", 6, -6 - (i - 1) * ROW_H)
+            row:SetScript("OnClick", function(self)
+                charMenu:Hide()
+                if ns.SetView then ns.SetView(self.zKey) end
+            end)
+            charMenu.rows[i] = row
+        end
+        local name = c.name
+        if c.realm and c.realm ~= myRealm then name = name .. " (" .. c.realm .. ")" end
+        if c.me then name = name .. " (you)" end
+        local cc = c.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.class]
+        row.text:SetText(name)
+        row.zKey = (not c.me) and c.key or nil
+        row.tip = c.me and "Back to your own bags."
+            or (c.saved and ("Bags saved " .. Ago(c.saved) .. ". Read-only.")
+            or "Bags not saved yet: log in with this character once.")
+        SetActive(row, (viewKey == c.key) or (c.me and not viewKey))
+        -- (after SetActive, which sets its own text colour): the class colour
+        if cc then row.text:SetTextColor(cc.r, cc.g, cc.b) else row.text:SetTextColor(0.9, 0.9, 0.9) end
+        row:Show()
+    end
+    for i = #list + 1, #charMenu.rows do charMenu.rows[i]:Hide() end
+    charMenu:SetSize(ROW_W + 12, #list * ROW_H + 10)
+    charMenu:Show()
+end
+
+charButton:SetScript("OnClick", function()
+    if charMenu:IsShown() then charMenu:Hide() else OpenCharMenu() end
+    PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
+end)
+charButton:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+    GameTooltip:SetText("Your characters", 1, 1, 1)
+    GameTooltip:AddLine("Click to see the bags and bank of your other characters.", 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+end)
+charButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+local backButton = FlatButton(f, "Back", 70)
+backButton:SetPoint("BOTTOMRIGHT", -PAD, 8)
+backButton:Hide()
+backButton:SetScript("OnClick", function() if ns.SetView then ns.SetView(nil) end end)
+bagWin.backButton = backButton
+
 local function UpdateBagFooter()
     local w = bagWin
+    w.viewButton.text:SetText(db.view == "plain" and "Bag order" or "Sections")
+    SetActive(bankButton, bankWin.f:IsShown())
+    if viewKey then
+        -- another character's bags: only looking, nothing to sell, destroy or sort
+        local c = BagsQoLDB and BagsQoLDB.inv and BagsQoLDB.inv[viewKey]
+        local copy = c and c.bagsCopy
+        -- (when it was saved goes next to the gold: the subtitle stays short, clear of the search box)
+        local money = c and c.money and ns.Money(c.money) or ""
+        w.money:SetText(copy and (money .. "  |cff999999saved " .. Ago(copy.t) .. "|r") or money)
+        -- the clickable part is the name and its arrow only
+        w.subtitle:SetText(ViewName() .. ARROW)
+        charButton:SetWidth(math.max(40, (w.subtitle:GetStringWidth() or 0) + 4))
+        if copy then
+            local free, total = FreeCount(altEntries)
+            w.subtitle:SetText(("%s%s  ·  %d / %d free"):format(ViewName(), ARROW, free, total))
+        else
+            w.subtitle:SetText(("%s%s  ·  not saved yet"):format(ViewName(), ARROW))
+        end
+        charButton:Show()
+        if w.sortButton then
+            w.sortButton.disabled = true
+            w.sortButton:SetAlpha(0.4)
+            w.sortButton.tip = "These are another character's bags: only that character can sort them."
+        end
+        w.actionButton:Hide()
+        buyButton:Hide()
+        roomButton:Hide()
+        backButton.text:SetText("Back to " .. (UnitName("player") or "you"))
+        backButton:SetWidth(math.max(70, backButton.text:GetStringWidth() + 20))
+        backButton.tip = "Show your own bags again."
+        backButton:Show()
+        w.hint:Hide()
+        return
+    end
+    backButton:Hide()
+    if w.sortButton then
+        w.sortButton.disabled = nil
+        w.sortButton:SetAlpha(1)
+        w.sortButton.tip = "Let the game tidy your bags."
+    end
     w.money:SetText(ns.Money(GetMoney()))
     local free, total = FreeCount(entries)
     -- red when full, orange at the Make Room limit
     local at = RoomAt()
     local color = (free == 0 and "|cffff4040") or (at > 0 and free <= at and "|cffff9933") or nil
-    w.subtitle:SetText(("%s  ·  %s%d / %d free%s"):format(UnitName("player"), color or "", free, total, color and "|r" or ""))
-    w.viewButton.text:SetText(db.view == "plain" and "Bag order" or "Sections")
-    SetActive(bankButton, bankWin.f:IsShown())
+    -- the arrow after your name opens the list of your characters (when Bags QoL knows others)
+    local others = #CharList() > 1
+    -- the clickable part is the name and its arrow only
+    w.subtitle:SetText((UnitName("player") or "") .. ARROW)
+    charButton:SetWidth(math.max(40, (w.subtitle:GetStringWidth() or 0) + 4))
+    charButton:SetShown(others)
+    w.subtitle:SetText(("%s%s  ·  %s%d / %d free%s"):format(UnitName("player"), others and ARROW or "",
+        color or "", free, total, color and "|r" or ""))
     local list, value = SellList()
     local sell = w.actionButton
     local busy = false
@@ -1992,9 +2250,9 @@ local function UpdateBankFooter()
     if bankLive then
         w.subtitle:SetText(("%s  ·  %d / %d free"):format(UnitName("player"), free, total))
     elseif saved then
-        w.subtitle:SetText(("%s  ·  seen %s, %d / %d free"):format(UnitName("player"), Ago(saved.t), free, total))
+        w.subtitle:SetText(("%s  ·  seen %s, %d / %d free"):format(ViewName(), Ago(saved.t), free, total))
     else
-        w.subtitle:SetText(("%s  ·  not seen yet"):format(UnitName("player")))
+        w.subtitle:SetText(("%s  ·  not seen yet"):format(ViewName()))
     end
     w.viewButton.text:SetText(db.view == "plain" and "Bag order" or "Sections")
     if w.sortButton then
@@ -2022,6 +2280,23 @@ end
 local function UpdateFooter()
     if bagWin.f:IsShown() then UpdateBagFooter() end
     if bankWin.f:IsShown() then UpdateBankFooter() end
+end
+
+-- look at another character ("Name-Realm"), or at yourself again (nil)
+function ns.SetView(key)
+    if key == BankKey() then key = nil end
+    if key == viewKey then return end
+    if key and atBank then
+        -- at the banker the windows show your own bank, live (and keep its saved copy right)
+        print("|cffd4a84bBags QoL|r: at the banker you see your own bank. Look at your other characters away from it.")
+        return
+    end
+    viewKey = key
+    charMenu:Hide()
+    BuildAltEntries()
+    if bankWin.f:IsShown() then ScanBank() end
+    Layout()
+    UpdateFooter()
 end
 
 StaticPopupDialogs["BAGSQOL_BUY_BANK"] = {
@@ -2062,6 +2337,7 @@ local function Refresh(force)
     if not AnyShown() then dirty = true return end
     dirty = false
     Scan(force)
+    if viewKey then BuildAltEntries() end
     if bankWin.f:IsShown() or atBank then ScanBank() end
     Layout()
     UpdateFooter()
@@ -2119,7 +2395,23 @@ end
 -- Hidden on purpose (also while the interface is hidden with Alt+Z): the next open plays the sound.
 for _, w in ipairs({ bagWin, bankWin }) do
     local wf = w.f
-    hooksecurefunc(wf, "Hide", function(self) self.zOpen = nil end)
+    hooksecurefunc(wf, "Hide", function(self)
+        self.zOpen = nil
+        -- closing the bags goes back to your own (the next open shows yours)
+        if not w.isBank then
+            charMenu:Hide()
+            if viewKey then
+                viewKey = nil
+                wipe(altEntries)
+                dirty = true
+                if bankWin.f:IsShown() then
+                    ScanBank()
+                    LayoutWindow(bankWin)
+                    UpdateBankFooter()
+                end
+            end
+        end
+    end)
     wf:SetScript("OnShow", function(self)
         if dirty then
             Refresh(true)
@@ -2316,6 +2608,14 @@ local function AddVerdictLines(tooltip)
     elseif price and ns.SalesPending and ns.SalesPending(id) then
         tooltip:AddLine("Sold or expired: scan again later to compare.", 0.5, 0.5, 0.5)
     end
+    -- does it really sell? (the dot on the icon)
+    local liq = id and ns.Liquidity and ns.Liquidity(id)
+    if liq then
+        local lc = LIQ_COLOR[liq.level]
+        local per = liq.perDay >= 10 and ("%d"):format(math.floor(liq.perDay + 0.5)) or ("%.1f"):format(liq.perDay)
+        tooltip:AddDoubleLine("Sells: " .. LIQ_TEXT[liq.level], ("~%s gone a day, %d listed"):format(per, liq.listed),
+            lc[1], lc[2], lc[3], 1, 1, 1)
+    end
     -- how the price moved between your scans (8, 12 and 24 hours)
     local trend = id and ns.PriceTrend and ns.PriceTrend(id)
     if trend then
@@ -2402,6 +2702,46 @@ local function MatName(id)
     local n = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or ns.GetInfo(id)
     if not n and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
     return n or ("item " .. id)
+end
+
+-- Disenchant section's title: what all the items in it give together (expected amounts) and their worth
+function ns.DisenchantSummary(tooltip, list)
+    local M = ns.Money
+    local mats, order, total, items = {}, {}, 0, 0
+    for _, e in ipairs(list or {}) do
+        local info = e.info
+        local o = info and ns.SellOptions and ns.SellOptions(info.hyperlink, info.isBound)
+        if o and o.rows and o.de then -- (o.de only when your Enchanting is high enough)
+            items = items + 1
+            total = total + o.de
+            for _, r in ipairs(o.rows) do
+                local m = mats[r.id]
+                if not m then
+                    m = { id = r.id, n = 0, price = r.price }
+                    mats[r.id] = m
+                    order[#order + 1] = m
+                end
+                m.n = m.n + r.count * r.chance
+            end
+        end
+    end
+    tooltip:SetText(("Disenchanting these %d item%s gives about"):format(items, items == 1 and "" or "s"), 0.70, 0.45, 1)
+    local skipped = #(list or {}) - items
+    if skipped > 0 then
+        tooltip:AddLine(("(%d more can't be disenchanted with your Enchanting skill)"):format(skipped), 0.6, 0.6, 0.6)
+    end
+    table.sort(order, function(a, b) return a.n > b.n end)
+    for _, m in ipairs(order) do
+        local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(m.id)
+        local pic = icon and ("|T" .. icon .. ":14:14:0:0:64:64:5:59:5:59|t ") or ""
+        local amount = m.n >= 1 and ("~%d"):format(math.floor(m.n + 0.5)) or ("%d%%"):format(math.floor(m.n * 100 + 0.5))
+        tooltip:AddDoubleLine(("  %s%s %s"):format(pic, amount, MatName(m.id)),
+            m.price and (M(m.price * m.n)) or "no price", 0.85, 0.85, 0.85, 1, 1, 1)
+    end
+    if total > 0 then
+        tooltip:AddDoubleLine("Worth on the auction house", "~" .. M(total), 1, 0.82, 0, 1, 1, 1)
+    end
+    tooltip:AddLine("An estimate: each disenchant is a roll.", 0.5, 0.5, 0.5)
 end
 
 local function AddSellLines(tooltip)
@@ -2637,6 +2977,7 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_LOGOUT")
 events:RegisterEvent("BAG_UPDATE_DELAYED")
 events:RegisterEvent("ITEM_LOCK_CHANGED")
 events:RegisterEvent("BAG_UPDATE_COOLDOWN")
@@ -2685,7 +3026,12 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         PlaceWindow(bankWin, "TOPLEFT", 40, -110)
         HideBlizzardBags()
         HideBlizzardBank(not db.blizzBank)
+        -- your bags, for your other characters to see (once the game has loaded them)
+        C_Timer.After(5, function() pcall(SaveBagsCopy, true) end)
+    elseif event == "PLAYER_LOGOUT" then
+        pcall(SaveBagsCopy, true)
     elseif event == "BANKFRAME_OPENED" then
+        if viewKey then ns.SetView(nil) end -- at the banker: your own bank, live
         BankOpened()
     elseif event == "BANKFRAME_CLOSED" then
         BankClosed()
@@ -2701,6 +3047,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         end
     elseif event == "MERCHANT_SHOW" then
         atMerchant = true
+        if viewKey then ns.SetView(nil) end -- selling: your own bags
         SnapBuyback()
         QueueRefresh()
         C_Timer.After(0.3, ns.AutoSell)

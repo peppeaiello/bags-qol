@@ -8,6 +8,10 @@
 - Bags QoL learns: if you buy back an item it sold, that item is always kept from then on.
 - /qb room <number> sets when Make Room starts (0 turns it off).
 - Disenchant materials in tooltips show their icon: icon, count, name (chance).
+- Your other characters: click your name under the title to see the bags, bank and gold of your other characters (as saved at their last login). Back returns to yours.
+- Does it really sell? Items in Auction get a dot from your scans: green sells fast, yellow slowly, red hardly ever. The tooltip says how many go a day and how many are listed.
+- The Disenchant section shows what its items are worth in materials; hover its title to see all the materials you'll get, with icons.
+- Old prices: when you open the auction house and your last scan is more than 3 days old (or you never scanned), a reminder appears and the Scan tab glows.
 
 ## 1.3.2
 - Item tooltips show the auction price from your scans on every item, Keep included (materials, dusts...).
