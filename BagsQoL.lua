@@ -2827,7 +2827,8 @@ function ns.DisenchantSummary(tooltip, list)
             end
         end
     end
-    tooltip:SetText(("Disenchanting these %d item%s gives about"):format(items, items == 1 and "" or "s"), 0.70, 0.45, 1)
+    tooltip:SetText(items == 1 and "Disenchanting this item gives about"
+        or ("Disenchanting these %d items gives about"):format(items), 0.70, 0.45, 1)
     local skipped = #(list or {}) - items
     if skipped > 0 then
         tooltip:AddLine(("(%d more can't be disenchanted with your Enchanting skill)"):format(skipped), 0.6, 0.6, 0.6)
