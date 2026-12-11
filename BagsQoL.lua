@@ -165,6 +165,7 @@ end
 -- Each remembers its own place (db.pos / db.bankPos) and size (db.width... / db.bankWidth...).
 ---------------------------------------------------------------------------
 local MIN_W, MIN_H = 400, 220
+local ROW_RIGHT = 32 -- the header buttons end here (the X is to their right)
 local SCROLLBAR = 8 -- room on the right for the scroll bar
 
 local function NewWindow(kind)
@@ -217,8 +218,11 @@ local function NewWindow(kind)
     w.subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
     w.subtitle:SetTextColor(0.75, 0.75, 0.75)
 
+    -- the X sits inside the header band, on the row of the buttons
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 2, 2)
+    close:SetSize(24, 24)
+    close:SetPoint("TOPRIGHT", -5, -8)
+    w.close = close
 
     local function SavePosition()
         local point, _, rel, x, y = f:GetPoint()
@@ -233,13 +237,15 @@ local function NewWindow(kind)
     end)
 
     w.viewButton = FlatButton(f, "Sections", 70)
-    w.viewButton:SetPoint("TOPRIGHT", -30, -10)
+    w.viewButton:SetPoint("TOPRIGHT", -ROW_RIGHT, -10)
     w.viewButton.tip = "Switch between sections and the plain bag order."
+    w.viewButton.compactW = 62
 
     local sortable = w.isBank and true or SortBagsFn
     if sortable then
         w.sortButton = FlatButton(f, "Sort", 50)
         w.sortButton:SetPoint("RIGHT", w.viewButton, "LEFT", -4, 0)
+        w.sortButton.compactW = 42
         w.sortButton.tip = w.isBank and "Let the game tidy your bank." or "Let the game tidy your bags."
         w.sortButton:SetScript("OnClick", function(self)
             if self.disabled then return end -- the bank away from the banker: it can't be sorted
@@ -252,7 +258,7 @@ local function NewWindow(kind)
     local search = CreateFrame("EditBox", name .. "Search", f, "InputBoxTemplate")
     w.search = search
     search:SetSize(190, 18)
-    search:SetPoint("TOPRIGHT", -34, -36)
+    search:SetPoint("TOPRIGHT", -ROW_RIGHT - 2, -36)
     search:SetAutoFocus(false)
     w.searchHint = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     w.searchHint:SetPoint("LEFT", 2, 0)
@@ -404,6 +410,34 @@ local function NewWindow(kind)
         w.UpdateScroll()
     end
 
+    -- The header follows the window width: the buttons get narrower in a narrow window, and the
+    -- search box spans the row of buttons (never over your name and the free slots on the left).
+    -- w.headerButtons: right to left, each with its normal and narrow width.
+    w.headerButtons = { w.viewButton, w.sortButton }
+    function w.PlaceHeader()
+        local frameW = f:GetWidth() or 0
+        if frameW <= 0 then return end
+        local compact = frameW < 470
+        local rowW = 0
+        for _, b in ipairs(w.headerButtons) do
+            b.fullW = b.fullW or b:GetWidth()
+            if b:IsShown() then
+                b:SetWidth(compact and (b.compactW or b.fullW) or b.fullW)
+                rowW = rowW + (compact and (b.compactW or b.fullW) or b.fullW) + 4
+            end
+        end
+        rowW = rowW - 4
+        local rowLeft = frameW - ROW_RIGHT - rowW
+        -- the name and the free slots: 52 is where the title (and the line under it) start
+        local subRight = 52 + (w.subtitle:GetStringWidth() or 0) + 12
+        local left = math.max(rowLeft, subRight)
+        -- (the box's own frame is drawn about 5 pixels outside its edges)
+        search:ClearAllPoints()
+        search:SetPoint("TOPRIGHT", f, "TOPRIGHT", -ROW_RIGHT - 2, -36)
+        search:SetWidth(math.max(60, frameW - ROW_RIGHT - 2 - left - 5))
+    end
+    hooksecurefunc(w.subtitle, "SetText", function() w.PlaceHeader() end)
+
     -- shown when there is nothing to show yet
     w.emptyNote = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     w.emptyNote:SetPoint("TOP", 0, -HEADER - 30)
@@ -420,11 +454,15 @@ local f = bagWin.f -- the bags window (most of the code below is about it)
 -- Bags window only: Options menu and the Bank button
 ---------------------------------------------------------------------------
 local optionsButton = FlatButton(f, "Options", 60)
+optionsButton.compactW = 54
 optionsButton:SetPoint("RIGHT", bagWin.sortButton or bagWin.viewButton, "LEFT", -4, 0)
 optionsButton.tip = "Bags QoL options."
 
 local bankButton = FlatButton(f, "Bank", 46)
 bankButton:SetPoint("RIGHT", optionsButton, "LEFT", -4, 0)
+bankButton.compactW = 40
+table.insert(bagWin.headerButtons, optionsButton)
+table.insert(bagWin.headerButtons, bankButton)
 bankButton.tip = "Open your bank. Away from the banker it shows what was there at your last visit."
 
 local options = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
@@ -1467,6 +1505,7 @@ local function LayoutWindow(w)
     -- height: the one you chose with the grip, or just enough for everything (at most 80% of the screen)
     local frameH = db[w.hKey] or math.min(math.max(y, SIZE) + HEADER + FOOTER, math.floor(UIParent:GetHeight() * 0.8))
     w.f:SetSize(frameW, frameH)
+    w.PlaceHeader()
     content:SetSize(viewW, math.max(y, 1))
     w.hint:SetShown(frameW >= 430 and not w.actionButton:IsShown() and not (w.isBank and bankLive and atBank)
         and not (w.roomButton and w.roomButton:IsShown()) and not (w.buyButton and w.buyButton:IsShown())
@@ -1928,6 +1967,8 @@ local PutInBag = (C and C.PutItemInBag) or _G.PutItemInBag
 
 local stripButton = FlatButton(bankWin.f, "Bags", 46)
 stripButton:SetPoint("RIGHT", bankWin.sortButton or bankWin.viewButton, "LEFT", -4, 0)
+stripButton.compactW = 40
+table.insert(bankWin.headerButtons, stripButton)
 stripButton.tip = "Show the bags in your bank's bag slots, to swap them for bigger ones."
 
 local stripSlots = {}
