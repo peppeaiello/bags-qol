@@ -19,6 +19,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 
 ### Selling and the auction house
 - **Built-in auction house scan**: press **Bags QoL: Scan** at the auction house. It reads the whole auction house in a few seconds (the game allows one full scan about every 15 minutes).
+- **Auction price** in every item tooltip, each and for the whole stack.
 - **Vendor vs auction vs disenchant** in the tooltip of green and blue gear: what disenchanting gives, what each option pays, and which one **pays most**.
 - **Price trend**: how the lowest price moved in the last 8, 12 and 24 hours, and how many are listed.
 - **Sold or expired**: an estimate of how well an item sells, from one scan to the next.
