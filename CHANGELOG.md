@@ -1,7 +1,7 @@
 # Changelog
 
 ## 1.4.1 (not released yet)
-- Buying a bank bag slot no longer shows "BagsQoL has been blocked from an action only available to the Blizzard UI": the game allows it only from its own bank window, so the button now opens that window on top and you buy there.
+- Buying a bank bag slot no longer shows "BagsQoL has been blocked from an action only available to the Blizzard UI": Buy bag slot now presses the game's own Purchase button for you, so the game just asks you to confirm, with the price (the game's bank window stays out of sight).
 - At the banker you can look at your other characters' bags too (the bank window keeps showing your own bank).
 - Disenchant summary says "this item" for one item.
 

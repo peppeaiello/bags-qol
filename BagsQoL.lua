@@ -2046,7 +2046,12 @@ local function GetStripSlot(i)
         end
         -- an empty slot that can be bought: buy it
         if not self.link and not CursorHasItem() and self.buyable then
-            ns.BuyBankSlot()
+            if BankPurchase() == "slot" and bankWin.secureBuy then
+                -- (only the Buy bag slot button can press the game's own Purchase button for you)
+                print("|cffd4a84bBags QoL|r: use the Buy bag slot button at the bottom of this window.")
+            else
+                ns.BuyBankSlot()
+            end
             return
         end
         if CursorHasItem() then
@@ -2070,7 +2075,7 @@ local function GetStripSlot(i)
         elseif self.buyable then
             local _, cost = BankPurchase()
             GameTooltip:SetText(self.locked and "Bag slot not bought yet" or "Empty bag slot", 1, 1, 1)
-            GameTooltip:AddLine(("Costs %s. Click to open the game's bank window and buy it there."):format(cost and ns.Money(cost) or "?"), 0.5, 1, 0.5, true)
+            GameTooltip:AddLine(("Costs %s. Buy it with the Buy bag slot button at the bottom."):format(cost and ns.Money(cost) or "?"), 0.5, 1, 0.5, true)
             if not self.locked then
                 GameTooltip:AddLine("If you already own this slot, drag a bag here instead.", 0.8, 0.8, 0.8, true)
             end
@@ -2369,7 +2374,15 @@ local function UpdateBankFooter()
     end
     local what, cost = BankPurchase()
     local buy = w.actionButton
-    if what then
+    local sb = what == "slot" and ns.SecureBuy and ns.SecureBuy()
+    if not sb and w.secureBuy and w.secureBuy:IsShown() and not InCombatLockdown() then w.secureBuy:Hide() end
+    if sb then
+        -- bag slots: our button presses the game's own Purchase button, and the game asks to confirm
+        sb.tip = ("A new bag slot for your bank costs %s. The game asks you to confirm."):format(cost and ns.Money(cost) or "?")
+        if not sb:IsShown() and not InCombatLockdown() then sb:Show() end
+        buy:Hide()
+        w.hint:Hide()
+    elseif what then
         buy.zWhat, buy.zCost = what, cost
         buy.text:SetText("Buy bag slot")
         buy.tip = ("A new bag slot for your bank costs %s. Click to open the game's bank window and buy it there (only the game's own window can buy bank space)."):format(cost and ns.Money(cost) or "?")
@@ -2426,6 +2439,24 @@ local function RestoreBlizzardBank()
 end
 
 bankWin.actionButton:SetScript("OnClick", function() ns.BuyBankSlot() end)
+
+-- Buy bag slot (banks with bag slots): a secure button that clicks the game's own Purchase button,
+-- which stays out of sight with the game's bank window. A click forwarded this way counts as yours,
+-- so the game allows the purchase: it shows its own question with the price, and Yes buys the slot.
+-- Made the first time it's needed (out of combat), and never given an OnClick of ours.
+function ns.SecureBuy()
+    if bankWin.secureBuy then return bankWin.secureBuy end
+    local target = _G.BankFramePurchaseButton
+    if not target or InCombatLockdown() then return nil end
+    local sb = FlatButton(bankWin.f, "Buy bag slot", 140, "SecureActionButtonTemplate")
+    sb:RegisterForClicks("AnyUp", "AnyDown")
+    sb:SetAttribute("type", "click")
+    sb:SetAttribute("clickbutton", target)
+    sb:SetPoint("BOTTOMRIGHT", bankWin.actionButton, "BOTTOMRIGHT")
+    sb:Hide()
+    bankWin.secureBuy = sb
+    return sb
+end
 
 ---------------------------------------------------------------------------
 -- Refresh
@@ -3021,9 +3052,17 @@ end)
 ---------------------------------------------------------------------------
 local bankParent = BankFrame and BankFrame:GetParent() or UIParent
 
+-- The game's bank window is kept open but invisible (fully transparent and shrunk to a dot, so it
+-- can't catch the mouse), not inside a hidden frame: that way its own code keeps running, and the
+-- question it asks when you buy a bag slot shows the right price.
+hider.bank = CreateFrame("Frame", nil, UIParent)
+hider.bank:SetAllPoints()
+hider.bank:SetAlpha(0)
+hider.bank:SetScale(0.01)
+
 local function HideBlizzardBank(hide)
     if not BankFrame or InCombatLockdown() then return end
-    local want = hide and hider or bankParent
+    local want = hide and hider.bank or bankParent
     if BankFrame:GetParent() ~= want then BankFrame:SetParent(want) end
 end
 ns.HideBlizzardBank = HideBlizzardBank
