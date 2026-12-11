@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0
+- Make Room: when your bags are almost full (3 free slots by default, change it in Options), the cheapest items in Sell get numbers 1, 2, 3, and a Make room button destroys number 1 to free a slot. It always asks first, one item per click, and only takes what Sell all would sell.
+- The free-slot count turns orange when your bags are almost full and red when they are full.
+- Weapons and armor show their item level, a green arrow when they are better than what you wear, and BoE when they bind on equip and aren't bound yet (Options can turn it off). Works without Pawn.
+- Buy back: after Bags QoL sells for you, a Buy back button undoes the whole last sale (it asks first, with the price).
+- Bags QoL learns: if you buy back an item it sold, that item is always kept from then on.
+
 ## 1.3.2
 - Item tooltips show the auction price from your scans on every item, Keep included (materials, dusts...).
 - The bank's Sort button stays visible away from the banker, greyed out, and its tooltip says why.

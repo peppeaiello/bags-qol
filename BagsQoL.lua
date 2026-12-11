@@ -447,17 +447,32 @@ local OPTION_LIST = {
       tip = "Item tooltips show how many you have in your bags and bank, and on your other characters. A character is counted after it opens its bags (and its bank) once with Bags QoL." },
     { key = "hideSellLines", invert = true, label = "Vendor, auction and disenchant in tooltips",
       tip = "On green and blue gear: what disenchanting gives, the vendor, auction and disenchant value, and which pays most." },
+    { key = "hideOverlays", invert = true, label = "Item level, upgrade arrow and BoE on icons",
+      tip = "On weapons and armor: the item level (bottom left), a green arrow when it's better than what you wear, and BoE when it binds on equip and isn't bound yet." },
+    { key = "roomAt", cycle = { 3, 5, 8, 0, 1, 2 }, label = "Make Room at %s free slots",
+      tip = "When your bags have this many free slots or fewer, the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Click to change the number; 'off' turns it off." },
     { key = "keepOneGroup", invert = true, label = "Split Keep into groups",
       tip = "Keep is shown as Gear, Consumables, Materials and Other, each with its own +/-. Turn it off for one Keep section." },
     { key = "blizzBank", invert = true, label = "Use Bags QoL for the bank",
       tip = "At the banker, your bank opens in the Bags QoL bank window. Turn it off to use the game's bank window (for example to change the settings of your bank tabs)." },
 }
 
+-- Make Room: free slots at which it starts (0 = off); 3 until you change it
+local function RoomAt()
+    return (db and tonumber(db.roomAt)) or 3
+end
+ns.RoomAt = RoomAt
+
 local switches = {}
 local function UpdateSwitches()
     for _, sw in ipairs(switches) do
         local on = db and db[sw.key] and true or false
         if sw.invert then on = not on end
+        if sw.cycle then
+            local n = RoomAt()
+            on = n > 0
+            sw.label:SetText(sw.text:format(n > 0 and tostring(n) or "off"))
+        end
         sw.fill:SetShown(on)
         sw.label:SetTextColor(on and 1 or 0.75, on and 1 or 0.75, on and 1 or 0.75)
     end
@@ -487,20 +502,31 @@ for i, opt in ipairs(OPTION_LIST) do
     label:SetPoint("LEFT", box, "RIGHT", 8, 0)
     label:SetText(opt.label)
     row:SetScript("OnClick", function()
-        db[opt.key] = not db[opt.key] or nil
+        if opt.cycle then
+            -- the next value in the list
+            local cur, nextV = RoomAt(), opt.cycle[1]
+            for k, v in ipairs(opt.cycle) do
+                if v == cur then nextV = opt.cycle[k % #opt.cycle + 1] break end
+            end
+            db[opt.key] = nextV
+        else
+            db[opt.key] = not db[opt.key] or nil
+        end
         PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
         UpdateSwitches()
         if opt.key == "blizzBank" and ns.ApplyBankChoice then ns.ApplyBankChoice() end
         if opt.key == "keepOneGroup" and ns.Layout then ns.Layout() end
+        if opt.key == "hideOverlays" and ns.Layout then ns.Layout() end
+        if opt.key == "roomAt" and ns.Refresh then ns.Refresh() end
     end)
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(opt.label, 1, 1, 1)
+        GameTooltip:SetText(label:GetText() or opt.label, 1, 1, 1)
         GameTooltip:AddLine(opt.tip, 0.8, 0.8, 0.8, true)
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    switches[#switches + 1] = { key = opt.key, invert = opt.invert, fill = fill, label = label }
+    switches[#switches + 1] = { key = opt.key, invert = opt.invert, cycle = opt.cycle, text = opt.label, fill = fill, label = label }
 end
 options:SetSize(270, 16 + #OPTION_LIST * 22)
 
@@ -590,6 +616,52 @@ local function AddBadge(b)
     b.badgeText:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
     b.badgeText:SetPoint("CENTER", b.badge, "CENTER", 0, 0)
     b.badgeText:SetDrawLayer("OVERLAY", 7)
+
+    -- gear: item level (bottom left), green upgrade arrow (top right), BoE (top, centre)
+    b.ilvlText = b:CreateFontString(nil, "OVERLAY")
+    b.ilvlText:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    b.ilvlText:SetPoint("BOTTOMLEFT", 2, 2)
+    b.ilvlText:SetDrawLayer("OVERLAY", 7)
+    b.boeText = b:CreateFontString(nil, "OVERLAY")
+    b.boeText:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+    b.boeText:SetPoint("BOTTOMRIGHT", -2, 3) -- (gear never stacks: the count corner is free)
+    b.boeText:SetDrawLayer("OVERLAY", 7)
+    b.boeText:SetText("BoE")
+    b.boeText:SetTextColor(0.4, 0.9, 1)
+    b.upArrow = b:CreateTexture(nil, "OVERLAY", nil, 7)
+    b.upArrow:SetSize(14, 14)
+    b.upArrow:SetPoint("TOPRIGHT", -1, -1)
+    -- the game's green bag arrow when this client has it, otherwise a tinted arrow
+    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("bags-greenarrow") then
+        b.upArrow:SetAtlas("bags-greenarrow")
+    else
+        b.upArrow:SetTexture("Interface\\Buttons\\Arrow-Up-Up")
+        b.upArrow:SetVertexColor(0.3, 1, 0.3)
+    end
+    -- Make Room: 1, 2, 3 on the cheapest items to throw away
+    b.roomNum = b:CreateFontString(nil, "OVERLAY")
+    b.roomNum:SetFont(STANDARD_TEXT_FONT, 14, "THICKOUTLINE")
+    b.roomNum:SetPoint("TOPRIGHT", -2, -2)
+    b.roomNum:SetDrawLayer("OVERLAY", 7)
+    b.roomNum:SetTextColor(1, 0.55, 0.2)
+end
+
+-- item level, upgrade arrow, BoE and the Make Room number on one icon
+local function ShowOverlays(b, e)
+    local gear = e and e.info and not db.hideOverlays
+    if gear and e.ilvl and e.ilvl > 1 then
+        local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[e.quality or 1]
+        b.ilvlText:SetText(e.ilvl)
+        if c then b.ilvlText:SetTextColor(c.r, c.g, c.b) else b.ilvlText:SetTextColor(1, 1, 1) end
+        b.ilvlText:Show()
+    else
+        b.ilvlText:Hide()
+    end
+    b.boeText:SetShown(gear and e.boe and true or false)
+    local room = e and e.info and e.roomRank
+    b.roomNum:SetText(room or "")
+    b.roomNum:SetShown(room ~= nil)
+    b.upArrow:SetShown(gear and e.upgrade and not room and true or false)
 end
 
 ---------------------------------------------------------------------------
@@ -762,6 +834,7 @@ local function UpdateButton(b, e)
     -- In Sections the section already says it: letters only in the plain bag order
     local showLetter = db.view == "plain" and e and e.verdict
     ShowBadge(b, showLetter, e and e.manual)
+    ShowOverlays(b, e)
 end
 
 ---------------------------------------------------------------------------
@@ -818,6 +891,7 @@ local function UpdateGhost(g, e)
         g.border:Hide()
     end
     ShowBadge(g, db.view == "plain" and e.verdict, e.manual)
+    ShowOverlays(g, e)
 end
 
 ---------------------------------------------------------------------------
@@ -831,7 +905,8 @@ local MAX_TRIES = 3
 -- gives an entry its label, reason and value
 local function Judge(e, info, isQuest)
     e.info = info
-    local verdict, reason, value, loading = ns.Evaluate(info, isQuest)
+    local verdict, reason, value, loading, upgrade = ns.Evaluate(info, isQuest)
+    e.upgrade = upgrade or nil
     if loading and (tries[info.itemID] or 0) < MAX_TRIES then
         pending[info.itemID] = true
         tries[info.itemID] = (tries[info.itemID] or 0) + 1
@@ -850,6 +925,21 @@ local function Judge(e, info, isQuest)
     e.quality = info.quality or 1
     local GetInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     e.classID = GetInstant and select(6, GetInstant(info.itemID))
+    -- weapons and armor: item level and "bind on equip, not bound yet", for the icon
+    e.ilvl, e.boe = nil, nil
+    if e.classID == 2 or e.classID == 4 then
+        local link = info.hyperlink or info.itemID
+        local _, _, _, baseLevel, _, _, _, _, equipLoc, _, _, _, _, bindType = ns.GetInfo(link)
+        if equipLoc ~= "INVTYPE_BODY" and equipLoc ~= "INVTYPE_TABARD" and equipLoc ~= "" and equipLoc ~= nil then
+            local lvl
+            if C_Item and C_Item.GetDetailedItemLevelInfo then
+                local ok, v = pcall(C_Item.GetDetailedItemLevelInfo, link)
+                if ok then lvl = v end
+            end
+            e.ilvl = tonumber(lvl) or tonumber(baseLevel)
+            e.boe = (bindType == 2 and not info.isBound) or nil
+        end
+    end
 end
 
 -- Keep is shown in groups (greens of different shades)
@@ -983,6 +1073,51 @@ local function ScanBank()
     end
 end
 
+---------------------------------------------------------------------------
+-- Make Room: when the bags are almost full, the cheapest items in Sell are numbered 1, 2, 3
+-- (the same items Sell all would sell: never Keep, Quest, Auction or Disenchant, never blue
+-- or better unless you marked it Sell yourself)
+---------------------------------------------------------------------------
+local function RoomList()
+    local list = {}
+    for _, e in ipairs(entries) do
+        local info = e.info
+        if info and not e.special and e.verdict == "S" and not info.isLocked and not info.hasNoValue then
+            local q = info.quality or 1
+            if q <= 2 or e.manual then list[#list + 1] = e end
+        end
+    end
+    table.sort(list, function(a, b)
+        local va, vb = a.value or 0, b.value or 0
+        if va ~= vb then return va < vb end
+        if a.bag ~= b.bag then return a.bag < b.bag end
+        return a.slot < b.slot
+    end)
+    return list
+end
+
+-- free slots in the normal bags (special bags like the Soul Pouch don't count)
+local function BagFree()
+    local free = 0
+    for _, e in ipairs(entries) do
+        if not e.special and not e.info then free = free + 1 end
+    end
+    return free
+end
+
+-- true when Make Room is on and the bags are at or under the limit
+local function RoomActive()
+    local at = RoomAt()
+    return at > 0 and BagFree() <= at
+end
+
+local function MarkRoom()
+    for _, e in ipairs(entries) do e.roomRank = nil end
+    if not RoomActive() then return end
+    local list = RoomList()
+    for i = 1, math.min(3, #list) do list[i].roomRank = i end
+end
+
 local function Scan(force)
     ns.BeginScan(force)
     wipe(entries)
@@ -1005,6 +1140,7 @@ local function Scan(force)
     end
     db.known = counts
     SaveCounts("bags", counts)
+    MarkRoom()
 end
 
 ---------------------------------------------------------------------------
@@ -1192,7 +1328,8 @@ local function LayoutWindow(w)
     local frameH = db[w.hKey] or math.min(math.max(y, SIZE) + HEADER + FOOTER, math.floor(UIParent:GetHeight() * 0.8))
     w.f:SetSize(frameW, frameH)
     content:SetSize(viewW, math.max(y, 1))
-    w.hint:SetShown(frameW >= 430 and not w.actionButton:IsShown() and not (w.isBank and bankLive and atBank))
+    w.hint:SetShown(frameW >= 430 and not w.actionButton:IsShown() and not (w.isBank and bankLive and atBank)
+        and not (w.roomButton and w.roomButton:IsShown()) and not (w.buyButton and w.buyButton:IsShown()))
     w.UpdateScroll()
     if not w.isBank and ns.PlaceDisenchant then ns.PlaceDisenchant(dHeader) end
 end
@@ -1258,24 +1395,239 @@ local function FreeCount(list)
     return free, total
 end
 
+---------------------------------------------------------------------------
+-- Make room: destroys the item numbered 1, one per click, always after a question
+---------------------------------------------------------------------------
+local PickupSlot = (C and C.PickupContainerItem) or _G.PickupContainerItem
+
+local roomButton = FlatButton(f, "Make room", 90)
+roomButton:SetPoint("BOTTOMRIGHT", -PAD, 8)
+roomButton.text:SetTextColor(1, 0.6, 0.25)
+roomButton:Hide()
+bagWin.roomButton = roomButton
+
+StaticPopupDialogs["BAGSQOL_DESTROY"] = {
+    text = "%s",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function(_, data)
+        -- only the very item we picked up: same link on the cursor, its slot still lifted (locked)
+        -- with the same stack. Anything else (swapped, put down, another copy): nothing is destroyed.
+        local kind, id, link = GetCursorInfo()
+        local s = data and SlotInfo(data.bag, data.slot)
+        if kind == "item" and id == data.id and link == data.link and s and s.itemID == data.id
+            and s.isLocked and (s.stackCount or 1) == data.count then
+            DeleteCursorItem()
+        else
+            ClearCursor()
+        end
+    end,
+    OnCancel = function() ClearCursor() end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+roomButton:SetScript("OnClick", function()
+    -- one question at a time (a second click would drop the item the first one picked up)
+    if StaticPopup_Visible and StaticPopup_Visible("BAGSQOL_DESTROY") then return end
+    local e = RoomList()[1]
+    if not (e and PickupSlot) then return end
+    local cur = SlotInfo(e.bag, e.slot)
+    if not (cur and cur.itemID == e.info.itemID and not cur.isLocked) then
+        if ns.Refresh then ns.Refresh() end -- the bags changed: look again
+        return
+    end
+    ClearCursor()
+    PickupSlot(e.bag, e.slot)
+    local kind, id = GetCursorInfo()
+    if kind ~= "item" or id ~= e.info.itemID then ClearCursor() return end
+    local n = cur.stackCount or 1
+    local text = ("Destroy %s%s (worth %s)?\nYou can't undo this."):format(cur.hyperlink or e.name or "?",
+        n > 1 and (" x" .. n) or "", ns.Money(e.value or 0))
+    StaticPopup_Show("BAGSQOL_DESTROY", text, nil,
+        { id = e.info.itemID, bag = e.bag, slot = e.slot, link = cur.hyperlink, count = n })
+end)
+
+---------------------------------------------------------------------------
+-- Buy back: what Bags QoL sold can be bought back. Buying back one item from the merchant's
+-- Buyback tab makes it Keep for good; the Buy back button undoes the whole last sale.
+---------------------------------------------------------------------------
+local soldByUs = {}  -- itemID -> true: sold by Bags QoL this session
+local lastBatch = {} -- itemID -> how many: the last Sell all or auto-sell
+local undoing = false
+
+local function LinkID(link)
+    return link and tonumber(link:match("item:(%d+)"))
+end
+
+-- the Buyback tab's slots that hold the last sale (newest first)
+local function BuybackMatches()
+    local out, want = {}, {}
+    if not (GetNumBuybackItems and GetBuybackItemLink) then return out end
+    for id, n in pairs(lastBatch) do want[id] = n end
+    for i = GetNumBuybackItems(), 1, -1 do
+        local id = LinkID(GetBuybackItemLink(i))
+        if id and (want[id] or 0) > 0 then
+            want[id] = want[id] - 1
+            out[#out + 1] = i
+        end
+    end
+    return out
+end
+
+local buyButton = FlatButton(f, "Buy back", 90)
+buyButton:Hide()
+bagWin.buyButton = buyButton
+
+-- one item every step, and only after the game has taken the previous one off the Buyback tab
+-- (otherwise the slot numbers would point at the wrong items)
+local function BuybackBatch()
+    if not atMerchant or undoing then return end
+    undoing = true
+    local bought, pendingId, waitFor, tries = 0, nil, nil, 0
+    local function Stop(text)
+        undoing = false
+        print("|cffd4a84bBags QoL|r: " .. text)
+        if ns.Refresh then ns.Refresh() end
+    end
+    local function Step()
+        if not atMerchant then undoing = false return end
+        if waitFor then
+            if GetNumBuybackItems() > waitFor then
+                if tries < 15 then
+                    tries = tries + 1
+                    C_Timer.After(0.2, Step)
+                    return
+                end
+                -- the game didn't take it (bags full, not enough money, lag): stop, never guess
+                return Stop(("buy back stopped after %d item%s (bags full or not enough money?)."):format(
+                    bought, bought == 1 and "" or "s"))
+            end
+            -- the previous one really came back: count it now
+            bought = bought + 1
+            if pendingId and lastBatch[pendingId] then
+                lastBatch[pendingId] = lastBatch[pendingId] - 1
+                if lastBatch[pendingId] <= 0 then lastBatch[pendingId] = nil end
+            end
+            pendingId, waitFor, tries = nil, nil, 0
+        end
+        local i = BuybackMatches()[1]
+        if not i then
+            wipe(lastBatch)
+            return Stop(("bought back %d item%s."):format(bought, bought == 1 and "" or "s"))
+        end
+        pendingId = LinkID(GetBuybackItemLink(i))
+        waitFor = GetNumBuybackItems() - 1
+        BuybackItem(i)
+        C_Timer.After(0.3, Step)
+    end
+    Step()
+end
+
+StaticPopupDialogs["BAGSQOL_BUYBACK"] = {
+    text = "Buy back %d items for %s?",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = BuybackBatch,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+buyButton:SetScript("OnClick", function()
+    local list = BuybackMatches()
+    if #list == 0 or not GetBuybackItemInfo then return end
+    local cost = 0
+    for _, i in ipairs(list) do cost = cost + (select(3, GetBuybackItemInfo(i)) or 0) end
+    StaticPopup_Show("BAGSQOL_BUYBACK", #list, ns.Money(cost))
+end)
+
+-- what the Buyback tab held just before a click (the hook runs after it)
+local buySnap = {}
+local function SnapBuyback()
+    wipe(buySnap)
+    if not (GetNumBuybackItems and GetBuybackItemLink) then return end
+    for i = 1, GetNumBuybackItems() do buySnap[i] = GetBuybackItemLink(i) end
+end
+
+if BuybackItem then
+    hooksecurefunc("BuybackItem", function(i)
+        if undoing then return end
+        local link = buySnap[i] or (GetBuybackItemLink and GetBuybackItemLink(i))
+        local id = LinkID(link)
+        if not id then return end
+        -- bought back by hand: it no longer belongs to the last sale that Buy back would undo
+        if lastBatch[id] then
+            lastBatch[id] = lastBatch[id] - 1
+            if lastBatch[id] <= 0 then lastBatch[id] = nil end
+        end
+        if soldByUs[id] and db then
+            soldByUs[id] = nil
+            db.manual[id] = "K"
+            print(("|cffd4a84bBags QoL|r: you bought back %s: it's now always Keep (Alt+click to change)."):format(link))
+        end
+        if ns.Refresh then C_Timer.After(0.3, function() ns.Refresh() end) end
+    end)
+end
+
+-- called when Bags QoL sells a slot
+local function NoteSold(itemID)
+    if not itemID then return end
+    soldByUs[itemID] = true
+    lastBatch[itemID] = (lastBatch[itemID] or 0) + 1
+end
+
 local function UpdateBagFooter()
     local w = bagWin
     w.money:SetText(ns.Money(GetMoney()))
     local free, total = FreeCount(entries)
-    w.subtitle:SetText(("%s  ·  %d / %d free"):format(UnitName("player"), free, total))
+    -- red when full, orange at the Make Room limit
+    local at = RoomAt()
+    local color = (free == 0 and "|cffff4040") or (at > 0 and free <= at and "|cffff9933") or nil
+    w.subtitle:SetText(("%s  ·  %s%d / %d free%s"):format(UnitName("player"), color or "", free, total, color and "|r" or ""))
     w.viewButton.text:SetText(db.view == "plain" and "Bag order" or "Sections")
     SetActive(bankButton, bankWin.f:IsShown())
     local list, value = SellList()
     local sell = w.actionButton
+    local busy = false
     if atMerchant and #list > 0 then
         sell.text:SetText(("Sell all (%d)"):format(#list))
         sell.tip = ("Sell %d items marked S for %s."):format(#list, ns.Money(value))
         sell:Show()
-        w.hint:Hide()
+        busy = true
     else
         sell:Hide()
-        w.hint:SetShown(f:GetWidth() >= 430)
     end
+    -- Buy back: next to Sell all, or in its place
+    local back = (atMerchant and not undoing) and #BuybackMatches() or 0
+    if back > 0 then
+        buyButton:ClearAllPoints()
+        if sell:IsShown() then
+            buyButton:SetPoint("RIGHT", sell, "LEFT", -4, 0)
+        else
+            buyButton:SetPoint("BOTTOMRIGHT", -PAD, 8)
+        end
+        buyButton.text:SetText(("Buy back (%d)"):format(back))
+        buyButton.tip = ("Undo the last sale by Bags QoL: buy back those %d item%s. It asks first, with the price."):format(back, back == 1 and "" or "s")
+        buyButton:Show()
+        busy = true
+    else
+        buyButton:Hide()
+    end
+    -- Make room: away from merchants, when the bags are at the limit
+    local first = (not atMerchant and RoomActive()) and RoomList()[1]
+    if first then
+        roomButton.tip = ("Destroy item 1 to free a slot: %s (worth %s). It asks first."):format(
+            first.info.hyperlink or first.name or "?", ns.Money(first.value or 0))
+        roomButton:Show()
+        busy = true
+    else
+        roomButton:Hide()
+    end
+    w.hint:SetShown(not busy and f:GetWidth() >= 430)
 end
 
 ---------------------------------------------------------------------------
@@ -1798,6 +2150,7 @@ local function SellIfSame(e)
     local cur = SlotInfo(e.bag, e.slot)
     if cur and e.info and cur.itemID == e.info.itemID and not cur.isLocked then
         UseSlot(e.bag, e.slot)
+        NoteSold(cur.itemID)
         return true
     end
     return false
@@ -1810,6 +2163,7 @@ local function SellBatch()
     if not atMerchant then return end
     local list = SellList()
     local todo = math.min(#list, SELL_BATCH)
+    if todo > 0 then wipe(lastBatch) end -- a new sale: Buy back undoes this one
     local i, sold = 1, 0
     local function Step()
         if not atMerchant then return end
@@ -1880,6 +2234,7 @@ function ns.AutoSell()
     if not atMerchant or not (db.autoSellGrey or db.autoSellAll) then return end
     local list = AutoSellList()
     if #list == 0 then return end
+    wipe(lastBatch) -- a new sale: Buy back undoes this one
     local i, sold, value = 1, 0, 0
     local function Batch()
         if not atMerchant then return end
@@ -1913,6 +2268,9 @@ local function AddVerdictLines(tooltip)
     local right = (e.value and e.value > 0) and ns.Money(e.value) or ""
     tooltip:AddDoubleLine("Bags QoL: " .. v.label .. (e.manual and " (set by you)" or ""), right, c[1], c[2], c[3], 1, 1, 1)
     if e.reason then tooltip:AddLine(e.reason, 0.8, 0.8, 0.8, true) end
+    if e.boe and e.verdict == "A" then
+        tooltip:AddLine("Unbound: sell it before you equip it.", 0.4, 0.9, 1, true)
+    end
     -- the auction house market for it, from your scans
     local id = e.info and e.info.itemID
     local book = id and ns.PriceBook and ns.PriceBook()
@@ -2266,6 +2624,7 @@ events:RegisterEvent("BAG_UPDATE_COOLDOWN")
 events:RegisterEvent("PLAYER_MONEY")
 events:RegisterEvent("MERCHANT_SHOW")
 events:RegisterEvent("MERCHANT_CLOSED")
+events:RegisterEvent("MERCHANT_UPDATE")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 events:RegisterEvent("SKILL_LINES_CHANGED")
@@ -2323,10 +2682,16 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         end
     elseif event == "MERCHANT_SHOW" then
         atMerchant = true
+        SnapBuyback()
         QueueRefresh()
         C_Timer.After(0.3, ns.AutoSell)
+    elseif event == "MERCHANT_UPDATE" then
+        -- the Buyback tab changed: remember it (for buybacks) and update Buy back
+        SnapBuyback()
+        if f:IsShown() then UpdateBagFooter() end
     elseif event == "MERCHANT_CLOSED" then
         atMerchant = false
+        wipe(lastBatch) -- Buy back works only during the same visit
         if f:IsShown() then UpdateBagFooter() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         -- only for items in our bags that were still loading

@@ -439,7 +439,8 @@ function ns.Evaluate(info, isQuest)
             -- an upgrade only if it's for your level: old gear (more than 10 levels below you) is judged by price
             local ml = minLevel or 0
             if (itemLevel or 0) > worn and ml <= ctx.level + 3 and ml >= ctx.level - 10 then
-                return "K", ("Better than what you wear (item level %d vs %d)."):format(itemLevel, worn), 0
+                -- (5th value: an upgrade, for the green arrow on the icon)
+                return "K", ("Better than what you wear (item level %d vs %d)."):format(itemLevel, worn), 0, nil, true
             end
         end
         if quality >= 4 then return "K", "Epic: decide yourself.", 0 end
