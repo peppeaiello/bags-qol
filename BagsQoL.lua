@@ -2806,7 +2806,7 @@ local function AddVerdictLines(tooltip)
             tooltip:AddLine("Install Questie to see which quest it's for.", 0.5, 0.5, 0.5, true)
         elseif advice.loading then
             tooltip:AddLine("Reading Questie's quests...", 0.5, 0.5, 0.5)
-        elseif #advice.rows == 0 then
+        elseif #advice.rows == 0 and not advice.hidden then
             tooltip:AddLine("No quest known for it.", 0.5, 0.5, 0.5)
         end
     end

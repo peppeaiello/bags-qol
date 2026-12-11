@@ -640,7 +640,7 @@ do
                 end
             end
         end
-        return false, (faction == "Horde" and "Alliance only") or (faction == "Alliance" and "Horde only") or "not your race"
+        return false, "faction" -- (the other faction's quests are never shown)
     end
 
     local CLASS_NAME = {}
@@ -690,6 +690,7 @@ do
             local races = QGet(qid, "requiredRaces")
             if type(races) == "number" and races > 0 then
                 local ok, why = RaceAllowed(races)
+                if why == "faction" then return "faction" end
                 if not ok then return "other", why end
             end
             local classes = QGet(qid, "requiredClasses")
@@ -725,7 +726,7 @@ do
         Lib()
         if lib and not index then BuildIndex() end
         local rows, seen = {}, {}
-        local log, finished, other, open = 0, 0, 0, 0
+        local log, finished, other, open, faction = 0, 0, 0, 0, 0
         local function Row(qid, kind)
             if seen[qid] then return end
             seen[qid] = true
@@ -734,6 +735,7 @@ do
                 return
             end
             local state, why = QuestState(qid)
+            if state == "faction" then faction = faction + 1 return end -- the other faction's: not shown
             local text = STATE_TEXT[state] or why
             if state == "log" then
                 local p = Progress(qid, itemName)
@@ -763,6 +765,8 @@ do
             reason = nil
         elseif log > 0 then
             reason = "Keep: quest in your log."
+        elseif #rows == 0 and faction > 0 then
+            reason = "Can destroy: no quest for your faction uses it."
         elseif #rows > 0 and open == 0 and finished > 0 then
             reason = "Can destroy: its quests are done."
         elseif #rows > 0 and open == 0 and finished == 0 and other > 0 then
@@ -775,6 +779,7 @@ do
             reason = reason,
             loading = lib and not index or nil,          -- QuestieDB still being read
             noDB = not lib or nil,                        -- no QuestieDB installed
+            hidden = faction > 0 or nil,                  -- some quests were the other faction's
         }
     end
 end
