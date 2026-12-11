@@ -2,7 +2,7 @@
 
 **All your bags in one window, with every item sorted by what to do with it: Keep, Quest, Auction, Disenchant or Sell.**
 
-Made for **World of Warcraft: Forever**. Light, free, and it needs no other addon.
+Made for **World of Warcraft: Forever**. Light, free, and it needs no other addon (with **Questie** installed it also knows which quest each quest item is for).
 
 ## Why Bags QoL?
 Most bag addons only put your items in order. Bags QoL also tells you **what each item is worth to you**: keep it, post it at the auction house, disenchant it or sell it to a vendor. It reads the auction house by itself, so you don't need Auctionator or TSM.
@@ -16,13 +16,23 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **Search** with a quick **X** to clear it, **sort**, collapsible sections, and special bags (soul bags and others) in their own sections.
 - **New items glow** until you hover them.
 - **Item level on weapons and armor**, a **green arrow** when a piece is better than what you wear, and **BoE** on items that bind on equip and are not bound yet (optional).
-- **Make Room**: when your bags are almost full, the cheapest items in Sell get the numbers **1, 2, 3**, and the **Make room** button destroys number 1 to free a slot. It always asks first, one item per click. The free-slot count turns orange, then red when your bags are full. Set when it starts in the options or with `/qb room <number>`.
+- **Make Room**: when your bags are almost full, quest items you no longer need and then the cheapest items in Sell get the numbers **1, 2, 3**, and the **Make room** button destroys number 1 to free a slot. It always asks first, one item per click. The free-slot count turns orange, then red when your bags are full. Set when it starts in the options or with `/qb room <number>`.
 - **Alt+click** an item to set its label by hand.
+
+### Quest items
+- **Which quest each quest item is for**, in its tooltip, and where you are with it: **in your log** (with your progress), **done**, **not taken** (with the level), for **another class or race**, or **repeatable**. The other faction's quests are never shown.
+- A clear label in the Quest section: **Keep: quest in your log**, **Can destroy: its quests are done**, **Can destroy: no quest for your faction uses it** or **Not for you**.
+- Items that **start a quest** always go to Quest, with the quest and whether you took it.
+- **Materials quests ask for** (cloth, hides, fangs...) list those quests in their tooltip, and are **kept** while a quest in your log needs them, so Sell all leaves them alone.
+- Nothing is ever sold or destroyed by itself: Bags QoL only tells you.
+- Which quest an item is for comes from **QuestieDB** (installed with Questie), read only if it is there. Without it you still see the quests an item starts and the quests in your log.
 
 ### Selling and the auction house
 - **Built-in auction house scan**: press **Bags QoL: Scan** at the auction house. It reads the whole auction house in a few seconds (the game allows one full scan about every 15 minutes).
 - **Auction price** in every item tooltip, each and for the whole stack.
 - **Vendor vs auction vs disenchant** in the tooltip of green and blue gear: what disenchanting gives, what each option pays, and which one **pays most**.
+- **Vendor price of one and of the whole stack**, and a clear note on soulbound items that can't go on the auction house.
+- All Bags QoL lines sit together in the item tooltip, under a gold **Bags QoL** title.
 - **Price trend**: how the lowest price moved in the last 8, 12 and 24 hours, and how many are listed.
 - **Sold or expired**: an estimate of how well an item sells, from one scan to the next.
 - **Does it really sell?** Items in the Auction section get a dot from your scans: **green** sells fast, **yellow** slowly, **red** hardly ever.
@@ -37,11 +47,11 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **See your bank anywhere** with the Bank button (what was there at your last visit).
 - **Deposit materials**: puts the trade goods your professions use in the bank in one click.
 - **Take to sell**: takes out everything marked Auction or Sell.
-- Swap and buy bank bag slots.
+- Swap bank bags, and **buy bank bag slots** right from the Bags QoL bank window.
 
 ### All your characters
 - **See the bags, bank and gold of your other characters** from anywhere: click your name under the title and pick one.
-- Item tooltips show **how many you have** in your bags and bank, and on **your other characters**.
+- Item tooltips show **how many you have** in your bags and bank, on **your other characters**, and in total on your account. Characters with the same name show their realm.
 
 ### Other
 - **Loot everything at once**, with or without Shift (optional).
