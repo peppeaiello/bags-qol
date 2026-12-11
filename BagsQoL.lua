@@ -2991,6 +2991,9 @@ local function AddSellLines(tooltip)
     local o = ns.SellOptions(link, e and e.info and e.info.isBound)
     if not o then return end
     local M = ns.Money
+    -- only the vendor would pay for it (soulbound, no disenchanting): the comparison would just repeat its price
+    local vendorOnly = o.bound and not o.deNet
+    if vendorOnly and not o.rows then return end -- (nothing to add: no empty title)
     BeginSection(tooltip)
     -- disenchant materials
     if o.rows then
@@ -3008,8 +3011,8 @@ local function AddSellLines(tooltip)
             end
         end
     end
-    -- the three choices, per item (not when the vendor is the only one: it would just repeat its price)
-    if o.bound and not o.deNet then tooltip:Show() return end
+    -- the three choices, per item
+    if vendorOnly then tooltip:Show() return end
     tooltip:AddDoubleLine("Vendor", M(o.vendor), 0.8, 0.8, 0.8, 1, 1, 1)
     if o.bound then
         tooltip:AddDoubleLine("Auction", "soulbound", 0.8, 0.8, 0.8, 0.6, 0.6, 0.6)
