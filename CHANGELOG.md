@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1 (not released yet)
+- Buying a bank bag slot no longer shows "BagsQoL has been blocked from an action only available to the Blizzard UI": the game allows it only from its own bank window, so the button now opens that window on top and you buy there.
+- At the banker you can look at your other characters' bags too (the bank window keeps showing your own bank).
+- Disenchant summary says "this item" for one item.
+
 ## 1.4.0
 - Make Room: when your bags are almost full (3 free slots by default, change it in Options), the cheapest items in Sell get numbers 1, 2, 3, and a Make room button destroys number 1 to free a slot. It always asks first, one item per click, and only takes what Sell all would sell.
 - The free-slot count turns orange when your bags are almost full and red when they are full.

@@ -1152,7 +1152,7 @@ local function ViewName(key)
 end
 
 local function SavedBank()
-    return BagsQoLDB and BagsQoLDB.banks and BagsQoLDB.banks[viewKey or BankKey()]
+    return BagsQoLDB and BagsQoLDB.banks and BagsQoLDB.banks[(not atBank and viewKey) or BankKey()]
 end
 
 -- How many of each item every character has, for the tooltips: BagsQoLDB.inv["Name-Realm"] = { bags = {}, bank = {} }
@@ -1226,7 +1226,7 @@ end
 
 local function ScanBank()
     wipe(bankEntries)
-    if atBank and not viewKey then
+    if atBank then -- (your own bank, live: also while the bags window shows another character)
         bankLive = true
         ReadBags(bankEntries, BankBags(), function(bag) return bag ~= BANK_ID end)
         SaveBank()
@@ -1446,7 +1446,7 @@ local function LayoutWindow(w)
                 note = "Your bank has no space yet: buy a bag slot with the button below."
             elseif SavedBank() then
                 note = "At the last visit this bank had no space yet."
-            elseif viewKey then
+            elseif viewKey and not atBank then
                 note = ("%s hasn't visited a banker since Bags QoL was installed."):format(ViewName())
             else
                 note = "Visit a banker once with this character:\nfrom then on you can see your bank here, anywhere."
@@ -2070,7 +2070,7 @@ local function GetStripSlot(i)
         elseif self.buyable then
             local _, cost = BankPurchase()
             GameTooltip:SetText(self.locked and "Bag slot not bought yet" or "Empty bag slot", 1, 1, 1)
-            GameTooltip:AddLine(("Click to buy a bag slot for %s."):format(cost and ns.Money(cost) or "?"), 0.5, 1, 0.5, true)
+            GameTooltip:AddLine(("Costs %s. Click to open the game's bank window and buy it there."):format(cost and ns.Money(cost) or "?"), 0.5, 1, 0.5, true)
             if not self.locked then
                 GameTooltip:AddLine("If you already own this slot, drag a bag here instead.", 0.8, 0.8, 0.8, true)
             end
@@ -2352,9 +2352,9 @@ local function UpdateBankFooter()
     if bankLive then
         w.subtitle:SetText(("%s  ·  %d / %d free"):format(UnitName("player"), free, total))
     elseif saved then
-        w.subtitle:SetText(("%s  ·  seen %s, %d / %d free"):format(ViewName(), Ago(saved.t), free, total))
+        w.subtitle:SetText(("%s  ·  seen %s, %d / %d free"):format(atBank and UnitName("player") or ViewName(), Ago(saved.t), free, total))
     else
-        w.subtitle:SetText(("%s  ·  not seen yet"):format(ViewName()))
+        w.subtitle:SetText(("%s  ·  not seen yet"):format(atBank and UnitName("player") or ViewName()))
     end
     w.UpdateViewButton()
     if w.sortButton then
@@ -2370,7 +2370,7 @@ local function UpdateBankFooter()
     if what then
         buy.zWhat, buy.zCost = what, cost
         buy.text:SetText("Buy bag slot")
-        buy.tip = ("Buy a new bag slot for your bank for %s."):format(cost and ns.Money(cost) or "?")
+        buy.tip = ("A new bag slot for your bank costs %s. Click to open the game's bank window and buy it there (only the game's own window can buy bank space)."):format(cost and ns.Money(cost) or "?")
         buy:Show()
         w.hint:Hide()
     else
@@ -2388,11 +2388,7 @@ end
 function ns.SetView(key)
     if key == BankKey() then key = nil end
     if key == viewKey then return end
-    if key and atBank then
-        -- at the banker the windows show your own bank, live (and keep its saved copy right)
-        print("|cffd4a84bBags QoL|r: at the banker you see your own bank. Look at your other characters away from it.")
-        return
-    end
+    -- (at the banker only the bags window changes: the bank window stays your own bank, live)
     viewKey = key
     charMenu:Hide()
     BuildAltEntries()
@@ -2401,29 +2397,30 @@ function ns.SetView(key)
     UpdateFooter()
 end
 
-StaticPopupDialogs["BAGSQOL_BUY_BANK"] = {
-    text = "%s",
-    button1 = YES,
-    button2 = NO,
-    OnAccept = function(_, what)
-        if what == "tab" then
-            if C_Bank and C_Bank.PurchaseBankTab then C_Bank.PurchaseBankTab(BANK_TYPE) end
-        elseif PurchaseSlot then
-            PurchaseSlot()
-        end
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-}
-
--- buy the next bag slot of the bank (asks first, with the price)
+-- Buying bank space is allowed only from the game's own bank window: an addon that tries is blocked
+-- ("BagsQoL has been blocked from an action only available to the Blizzard UI"). So this brings the
+-- game's bank window forward, on top, and you buy there; it goes back out of sight when you leave.
+local bankFrameShown = nil -- the game's bank window's layer before we brought it forward
 function ns.BuyBankSlot()
-    local what, cost = BankPurchase()
-    if not what then return end
-    local text = ("Buy a new bag slot for your bank for %s?"):format(cost and ns.Money(cost) or "?")
-    StaticPopup_Show("BAGSQOL_BUY_BANK", text, nil, what)
+    local what = BankPurchase()
+    if not what or not BankFrame then return end
+    if InCombatLockdown() then
+        print("|cffd4a84bBags QoL|r: after the fight, please.")
+        return
+    end
+    ns.HideBlizzardBank(false) -- (defined further down)
+    if not bankFrameShown then bankFrameShown = BankFrame:GetFrameStrata() end
+    BankFrame:SetFrameStrata("DIALOG")
+    BankFrame:Raise()
+    print("|cffd4a84bBags QoL|r: buy it in the game's bank window, now open: only the game's own window can buy bank space.")
+end
+
+-- leaving the banker: the game's bank window goes back as it was
+local function RestoreBlizzardBank()
+    if not bankFrameShown or not BankFrame or InCombatLockdown() then return end
+    BankFrame:SetFrameStrata(bankFrameShown)
+    bankFrameShown = nil
+    ns.HideBlizzardBank(not db.blizzBank)
 end
 
 bankWin.actionButton:SetScript("OnClick", function() ns.BuyBankSlot() end)
@@ -3023,6 +3020,7 @@ local function HideBlizzardBank(hide)
     local want = hide and hider or bankParent
     if BankFrame:GetParent() ~= want then BankFrame:SetParent(want) end
 end
+ns.HideBlizzardBank = HideBlizzardBank
 
 local function ShowBank()
     bankWin.f:Show()
@@ -3068,6 +3066,7 @@ end
 
 local function BankClosed()
     atBank = false
+    RestoreBlizzardBank()
     if bankWin.f:IsShown() then
         if bankWin.f.zByBank then bankWin.f:Hide() else Refresh() end
     end
