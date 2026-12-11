@@ -2046,7 +2046,7 @@ local function GetStripSlot(i)
         end
         -- an empty slot that can be bought: buy it
         if not self.link and not CursorHasItem() and self.buyable then
-            if BankPurchase() and bankWin.secureBuy then
+            if BankPurchase() and bankWin.secureBuy and not InCombatLockdown() then
                 -- (only the Buy bag slot button can press the game's own Purchase button for you)
                 print("|cffd4a84bBags QoL|r: use the Buy bag slot button at the bottom of this window.")
             else
