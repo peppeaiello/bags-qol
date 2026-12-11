@@ -2405,7 +2405,10 @@ local function AddSellLines(tooltip)
             tooltip:AddLine("Disenchant gives", 0.70, 0.45, 1)
             for _, r in ipairs(o.rows) do
                 local count = r.count == math.floor(r.count) and tostring(r.count) or ("~" .. r.count)
-                tooltip:AddDoubleLine(("  %s %s  (%d%%)"):format(count, MatName(r.id), math.floor(r.chance * 100 + 0.5)),
+                -- icon, count, name (chance)
+                local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(r.id)
+                local pic = icon and ("|T" .. icon .. ":14:14:0:0:64:64:5:59:5:59|t ") or ""
+                tooltip:AddDoubleLine(("  %s%s %s (%d%%)"):format(pic, count, MatName(r.id), math.floor(r.chance * 100 + 0.5)),
                     r.price and (M(r.price) .. " each") or "no price", 0.85, 0.85, 0.85, 1, 1, 1)
             end
         end
@@ -2807,6 +2810,16 @@ SlashCmdList.BAGSQOL = function(msg)
         QueueRefresh()
     elseif msg == "perf" then
         if perf then PerfStop() else PerfStart() end
+    elseif msg:match("^room") then
+        -- /qb room 20: Make Room starts at 20 free slots (handy to try it with empty bags); /qb room 0: off
+        local n = tonumber(msg:match("^room%s+(%d+)"))
+        if n then
+            db.roomAt = n
+            print(("|cffd4a84bBags QoL|r: Make Room %s."):format(n > 0 and ("starts at " .. n .. " free slots") or "is off"))
+            Refresh()
+        else
+            print(("|cffd4a84bBags QoL|r: Make Room starts at %d free slots. Change it with /qb room <number> (0 = off)."):format(RoomAt()))
+        end
     elseif msg == "bank" then
         ToggleBank()
     elseif msg == "bankinfo" then

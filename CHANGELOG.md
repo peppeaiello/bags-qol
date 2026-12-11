@@ -6,6 +6,8 @@
 - Weapons and armor show their item level, a green arrow when they are better than what you wear, and BoE when they bind on equip and aren't bound yet (Options can turn it off). Works without Pawn.
 - Buy back: after Bags QoL sells for you, a Buy back button undoes the whole last sale (it asks first, with the price).
 - Bags QoL learns: if you buy back an item it sold, that item is always kept from then on.
+- /qb room <number> sets when Make Room starts (0 turns it off).
+- Disenchant materials in tooltips show their icon: icon, count, name (chance).
 
 ## 1.3.2
 - Item tooltips show the auction price from your scans on every item, Keep included (materials, dusts...).
