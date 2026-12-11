@@ -1043,11 +1043,12 @@ local MAX_TRIES = 3
 
 -- gives an entry its label, reason and value
 -- isQuest: the game marks it as a quest item; questID: the quest it starts (a letter, a head...)
-local function Judge(e, info, isQuest, questID)
+local function Judge(e, info, isQuest, questID, otherChar)
     e.info = info
     e.quest = (isQuest or questID) and true or nil
     e.questStart = questID
-    local verdict, reason, value, loading, upgrade = ns.Evaluate(info, e.quest, questID)
+    e.otherChar = otherChar or nil
+    local verdict, reason, value, loading, upgrade = ns.Evaluate(info, e.quest, questID, e.otherChar)
     e.upgrade = upgrade or nil
     if loading and (tries[info.itemID] or 0) < MAX_TRIES then
         pending[info.itemID] = true
@@ -1206,7 +1207,7 @@ local function SaveBank()
 end
 
 -- picture entries (ghosts) from a saved copy { bags = { {id, size, name, family} }, slots = { ... } }
-local function FromSaved(list, saved)
+local function FromSaved(list, saved, otherChar) -- otherChar: another character's bags
     local byBag = {}
     for _, s in ipairs(saved.slots or {}) do
         byBag[s.bag] = byBag[s.bag] or {}
@@ -1219,7 +1220,8 @@ local function FromSaved(list, saved)
             local s = byBag[b.id] and byBag[b.id][slot]
             if s and s.id then
                 Judge(e, { itemID = s.id, hyperlink = s.link, stackCount = s.count, iconFileID = s.icon,
-                    quality = s.q, isBound = s.bound, hasLoot = s.loot, hasNoValue = s.novalue }, s.quest)
+                    quality = s.q, isBound = s.bound, hasLoot = s.loot, hasNoValue = s.novalue }, s.quest, nil,
+                    otherChar)
                 -- another character's items: "better than what you wear" would compare with your gear
                 if viewKey then e.upgrade = nil end
             end
@@ -1239,7 +1241,7 @@ local function ScanBank()
     bankLive = false
     local saved = SavedBank()
     if not saved then return end
-    FromSaved(bankEntries, saved)
+    FromSaved(bankEntries, saved, (viewKey and not atBank) and true or nil)
 end
 
 ---------------------------------------------------------------------------
@@ -1287,7 +1289,7 @@ local altEntries = {}
 local function BuildAltEntries()
     wipe(altEntries)
     local c = viewKey and BagsQoLDB and BagsQoLDB.inv and BagsQoLDB.inv[viewKey]
-    if c and c.bagsCopy then FromSaved(altEntries, c.bagsCopy) end
+    if c and c.bagsCopy then FromSaved(altEntries, c.bagsCopy, true) end
 end
 
 ---------------------------------------------------------------------------
@@ -2793,7 +2795,7 @@ local function AddVerdictLines(tooltip)
     -- quest items: each quest it's for, and where you are with it
     if e.verdict == "Q" and ns.QuestAdvice and e.info and e.info.itemID then
         local name = ns.GetInfo(e.info.hyperlink or e.info.itemID)
-        local advice = ns.QuestAdvice(e.info.itemID, e.questStart, name)
+        local advice = ns.QuestAdvice(e.info.itemID, e.questStart, name, e.otherChar)
         local colors = { log = { 1, 0.82, 0.2 }, done = { 0.45, 0.85, 0.45 }, closed = { 0.45, 0.85, 0.45 },
             other = { 1, 0.45, 0.4 }, ["repeat"] = { 0.5, 0.75, 1 }, open = { 1, 1, 1 } }
         for _, r in ipairs(advice.rows) do

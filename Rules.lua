@@ -393,7 +393,7 @@ end
 -- The verdict of one bag slot
 -- info: C_Container item info; quest: true when the game marks it as a quest item
 ---------------------------------------------------------------------------
-function ns.Evaluate(info, isQuest, startsQuest)
+function ns.Evaluate(info, isQuest, startsQuest, otherChar)
     local itemID, link, count = info.itemID, info.hyperlink, info.stackCount or 1
     local name, _, quality, itemLevel, minLevel, _, _, _, equipLoc, _, sellPrice, classID, subclassID = GetInfo(link or itemID)
     if not name then return "K", "Loading item data...", 0, true end
@@ -403,7 +403,7 @@ function ns.Evaluate(info, isQuest, startsQuest)
 
     -- startsQuest: the ID of the quest the item starts (the game tells it), or nil
     if startsQuest or isQuest or classID == 12 then
-        local advice = ns.QuestAdvice and ns.QuestAdvice(itemID, startsQuest, name)
+        local advice = ns.QuestAdvice and ns.QuestAdvice(itemID, startsQuest, name, otherChar)
         local why = advice and advice.reason
             or (startsQuest and "Starts a quest.")
             or "Quest item: RestedXP and your quests decide when it goes."
@@ -617,6 +617,31 @@ do
     local function HasBit(mask, n)
         return math.floor(mask / 2 ^ (n - 1)) % 2 == 1
     end
+    -- the same for a one-bit value (a race's own mask)
+    local function HasMask(mask, m)
+        return math.floor(mask / m) % 2 == 1
+    end
+
+    -- races in QuestieDB's masks: newer races don't sit on bit (raceID - 1), so ask QuestieDB for the bit
+    local function RaceAllowed(races)
+        local enum = lib.Enum
+        local byId = type(enum) == "table" and type(enum.raceMaskById) == "table" and enum.raceMaskById
+        local _, _, race = UnitRace("player")
+        local mine = byId and race and byId[race]
+        if type(mine) ~= "number" or mine <= 0 then return true end -- (unknown race: don't guess)
+        if HasMask(races, mine) then return true end
+        -- for your own faction's other races, or for the other faction?
+        local faction = UnitFactionGroup("player")
+        local own = type(enum.factionRaceMasks) == "table" and enum.factionRaceMasks[faction]
+        if type(own) == "number" then
+            for _, m in pairs(byId) do
+                if type(m) == "number" and m > 0 and HasMask(races, m) and HasMask(own, m) then
+                    return false, "other races only"
+                end
+            end
+        end
+        return false, (faction == "Horde" and "Alliance only") or (faction == "Alliance" and "Horde only") or "not your race"
+    end
 
     local CLASS_NAME = {}
     local function ClassName(id)
@@ -663,10 +688,9 @@ do
         if Done(qid) and not repeatable then return "done" end
         if lib then
             local races = QGet(qid, "requiredRaces")
-            local _, _, race = UnitRace("player")
-            if type(races) == "number" and races > 0 and race and not HasBit(races, race) then
-                local f = UnitFactionGroup("player")
-                return "other", (f == "Horde" and "Alliance only") or (f == "Alliance" and "Horde only") or "not your race"
+            if type(races) == "number" and races > 0 then
+                local ok, why = RaceAllowed(races)
+                if not ok then return "other", why end
             end
             local classes = QGet(qid, "requiredClasses")
             local _, _, class = UnitClass("player")
@@ -696,7 +720,8 @@ do
 
     -- What Bags QoL knows about a quest item: rows for the tooltip, and the reason shown under the label.
     -- startQuest: the quest the item starts, as the game tells it (or nil).
-    function ns.QuestAdvice(itemID, startQuest, itemName)
+    -- otherChar: the item is another character's (their quests aren't known here): quests listed, no states
+    function ns.QuestAdvice(itemID, startQuest, itemName, otherChar)
         Lib()
         if lib and not index then BuildIndex() end
         local rows, seen = {}, {}
@@ -704,6 +729,10 @@ do
         local function Row(qid, kind)
             if seen[qid] then return end
             seen[qid] = true
+            if otherChar then
+                rows[#rows + 1] = { kind = kind, title = Title(qid), text = "", state = "open" }
+                return
+            end
             local state, why = QuestState(qid)
             local text = STATE_TEXT[state] or why
             if state == "log" then
@@ -730,7 +759,9 @@ do
             for _, qid in ipairs(fromDB) do Row(qid, qid == starts and "Starts" or "For") end
         end
         local reason
-        if log > 0 then
+        if otherChar then
+            reason = nil
+        elseif log > 0 then
             reason = "Keep: quest in your log."
         elseif #rows > 0 and open == 0 and finished > 0 then
             reason = "Can destroy: its quests are done."
