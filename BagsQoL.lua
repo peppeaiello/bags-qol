@@ -1139,8 +1139,8 @@ local function LayoutWindow(w)
                     for _, g in ipairs(KEEP_GROUPS) do
                         local sub = byGroup[g.key]
                         if sub then
-                            local text = ("%d item%s"):format(#sub, #sub == 1 and "" or "s")
-                            if not Header(v.label .. "  ·  " .. g.label, g.color, text, "K_" .. g.key) then Grid(sub) end
+                            local subText = ("%d item%s"):format(#sub, #sub == 1 and "" or "s")
+                            if not Header(v.label .. "  ·  " .. g.label, g.color, subText, "K_" .. g.key) then Grid(sub) end
                         end
                     end
                 else
@@ -1457,7 +1457,9 @@ local function MoveList(list, done)
         for _ = 1, MOVE_STEP do
             local e = list[i]
             if not e then break end
-            if MoveSlot(e) then moved = moved + 1 end
+            -- one failed move must not stop the others (or leave the buttons stuck)
+            local ok, did = pcall(MoveSlot, e)
+            if ok and did then moved = moved + 1 end
             i = i + 1
         end
         if list[i] then
@@ -2003,7 +2005,8 @@ end
 local BEST_TEXT = { S = "Vendor", A = "Auction", D = "Disenchant" }
 
 local function MatName(id)
-    local n = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or (GetItemInfo and GetItemInfo(id))
+    -- (the old global GetItemInfo fails on this client: ns.GetInfo is C_Item.GetItemInfo)
+    local n = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or ns.GetInfo(id)
     if not n and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
     return n or ("item " .. id)
 end
@@ -2054,24 +2057,35 @@ local function AddSellLines(tooltip)
     tooltip:Show()
 end
 
+-- A mistake in our lines must never break the game's tooltips (and every other addon's lines):
+-- each part runs on its own, and an error is reported once, not on every hover.
+local reported = {}
+local function Safe(part, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok and not reported[part] then
+        reported[part] = true
+        geterrorhandler()(("Bags QoL (%s): %s"):format(part, tostring(err)))
+    end
+end
+
 if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
-        if tooltip == GameTooltip then AddVerdictLines(tooltip) end -- (through the variable: /qb perf can time it)
+        if tooltip == GameTooltip then Safe("label", AddVerdictLines, tooltip) end -- (through the variable: /qb perf can time it)
         if tooltip == GameTooltip or tooltip == ItemRefTooltip then
-            AddSellLines(tooltip)
-            AddOwnedLines(tooltip, data)
+            Safe("sell", AddSellLines, tooltip)
+            Safe("counts", AddOwnedLines, tooltip, data)
         end
     end)
 else
     GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
-        AddVerdictLines(tooltip)
-        AddSellLines(tooltip)
-        AddOwnedLines(tooltip)
+        Safe("label", AddVerdictLines, tooltip)
+        Safe("sell", AddSellLines, tooltip)
+        Safe("counts", AddOwnedLines, tooltip)
     end)
     if ItemRefTooltip then
         ItemRefTooltip:HookScript("OnTooltipSetItem", function(tooltip)
-            AddSellLines(tooltip)
-            AddOwnedLines(tooltip)
+            Safe("sell", AddSellLines, tooltip)
+            Safe("counts", AddOwnedLines, tooltip)
         end)
     end
 end
