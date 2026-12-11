@@ -127,7 +127,12 @@ local function FlatButton(parent, text, width, template)
     b.text:SetText(text)
     b:SetScript("OnEnter", function(self)
         self:SetBackdropColor(0.25, 0.21, 0.14, 0.95)
-        if self.tip then
+        if self.tipTitle then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(self.tipTitle, 1, 1, 1)
+            if self.tip then GameTooltip:AddLine(self.tip, 0.8, 0.8, 0.8, true) end
+            GameTooltip:Show()
+        elseif self.tip then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:SetText(self.tip, 1, 1, 1, 1, true)
             GameTooltip:Show()
@@ -153,6 +158,39 @@ local function SetActive(b, on)
         b.text:SetTextColor(0.85, 0.85, 0.85)
     end
 end
+
+-- Header buttons are small squares with an icon (the name shows on hover).
+-- tex: a texture path, or { atlas = "name", fallback = "path" }
+local ICON = 22
+local function SetIcon(b, tex)
+    if type(tex) == "table" then
+        if tex.atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(tex.atlas) then
+            b.icon:SetAtlas(tex.atlas)
+            b.icon:SetTexCoord(0, 1, 0, 1)
+            return
+        end
+        tex = tex.fallback
+    end
+    b.icon:SetTexture(tex)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+end
+
+local function MakeIconButton(b, title, tex)
+    b:SetSize(ICON, ICON)
+    b.text:Hide()
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 2, -2)
+    b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    SetIcon(b, tex)
+    b.tipTitle = title
+    b.fullW, b.compactW = ICON, ICON
+    return b
+end
+
+local VIEW_ICONS = {
+    sections = "Interface\\Icons\\INV_Misc_Note_01",  -- sections (a list)
+    plain = "Interface\\Icons\\INV_Misc_Bag_08",      -- the bags in their order
+}
 
 local function CursorUI()
     local x, y = GetCursorPosition()
@@ -239,13 +277,20 @@ local function NewWindow(kind)
     w.viewButton = FlatButton(f, "Sections", 70)
     w.viewButton:SetPoint("TOPRIGHT", -ROW_RIGHT, -10)
     w.viewButton.tip = "Switch between sections and the plain bag order."
-    w.viewButton.compactW = 62
+    MakeIconButton(w.viewButton, "Sections", VIEW_ICONS.sections)
+    -- shows what you see now; click to switch
+    function w.UpdateViewButton()
+        local plain = db and db.view == "plain"
+        SetIcon(w.viewButton, plain and VIEW_ICONS.plain or VIEW_ICONS.sections)
+        w.viewButton.tipTitle = plain and "Bag order" or "Sections"
+    end
 
     local sortable = w.isBank and true or SortBagsFn
     if sortable then
         w.sortButton = FlatButton(f, "Sort", 50)
         w.sortButton:SetPoint("RIGHT", w.viewButton, "LEFT", -4, 0)
-        w.sortButton.compactW = 42
+        MakeIconButton(w.sortButton, "Sort",
+            { atlas = "bags-button-autosort-up", fallback = "Interface\\Icons\\INV_Pet_Broom" })
         w.sortButton.tip = w.isBank and "Let the game tidy your bank." or "Let the game tidy your bags."
         w.sortButton:SetScript("OnClick", function(self)
             if self.disabled then return end -- the bank away from the banker: it can't be sorted
@@ -430,7 +475,7 @@ local function NewWindow(kind)
         local rowLeft = frameW - ROW_RIGHT - rowW
         -- the name and the free slots: 52 is where the title (and the line under it) start
         local subRight = 52 + (w.subtitle:GetStringWidth() or 0) + 12
-        local left = math.max(rowLeft, subRight)
+        local left = math.max(frameW - ROW_RIGHT - 2 - 190, subRight)
         -- (the box's own frame is drawn about 5 pixels outside its edges)
         search:ClearAllPoints()
         search:SetPoint("TOPRIGHT", f, "TOPRIGHT", -ROW_RIGHT - 2, -36)
@@ -454,13 +499,13 @@ local f = bagWin.f -- the bags window (most of the code below is about it)
 -- Bags window only: Options menu and the Bank button
 ---------------------------------------------------------------------------
 local optionsButton = FlatButton(f, "Options", 60)
-optionsButton.compactW = 54
+MakeIconButton(optionsButton, "Options", "Interface\\Icons\\INV_Misc_Gear_01")
 optionsButton:SetPoint("RIGHT", bagWin.sortButton or bagWin.viewButton, "LEFT", -4, 0)
 optionsButton.tip = "Bags QoL options."
 
 local bankButton = FlatButton(f, "Bank", 46)
 bankButton:SetPoint("RIGHT", optionsButton, "LEFT", -4, 0)
-bankButton.compactW = 40
+MakeIconButton(bankButton, "Bank", "Interface\\Icons\\INV_Box_02")
 table.insert(bagWin.headerButtons, optionsButton)
 table.insert(bagWin.headerButtons, bankButton)
 bankButton.tip = "Open your bank. Away from the banker it shows what was there at your last visit."
@@ -1863,7 +1908,7 @@ bagWin.backButton = backButton
 
 local function UpdateBagFooter()
     local w = bagWin
-    w.viewButton.text:SetText(db.view == "plain" and "Bag order" or "Sections")
+    w.UpdateViewButton()
     SetActive(bankButton, bankWin.f:IsShown())
     if viewKey then
         -- another character's bags: only looking, nothing to sell, destroy or sort
@@ -1967,7 +2012,7 @@ local PutInBag = (C and C.PutItemInBag) or _G.PutItemInBag
 
 local stripButton = FlatButton(bankWin.f, "Bags", 46)
 stripButton:SetPoint("RIGHT", bankWin.sortButton or bankWin.viewButton, "LEFT", -4, 0)
-stripButton.compactW = 40
+MakeIconButton(stripButton, "Bank bags", "Interface\\Icons\\INV_Misc_Bag_10")
 table.insert(bankWin.headerButtons, stripButton)
 stripButton.tip = "Show the bags in your bank's bag slots, to swap them for bigger ones."
 
@@ -2308,7 +2353,7 @@ local function UpdateBankFooter()
     else
         w.subtitle:SetText(("%s  ·  not seen yet"):format(ViewName()))
     end
-    w.viewButton.text:SetText(db.view == "plain" and "Bag order" or "Sections")
+    w.UpdateViewButton()
     if w.sortButton then
         -- away from the banker the game can't sort the bank: the button stays, greyed, and says why
         local live = bankLive and atBank
