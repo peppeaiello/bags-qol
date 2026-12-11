@@ -2046,7 +2046,7 @@ local function GetStripSlot(i)
         end
         -- an empty slot that can be bought: buy it
         if not self.link and not CursorHasItem() and self.buyable then
-            if BankPurchase() == "slot" and bankWin.secureBuy then
+            if BankPurchase() and bankWin.secureBuy then
                 -- (only the Buy bag slot button can press the game's own Purchase button for you)
                 print("|cffd4a84bBags QoL|r: use the Buy bag slot button at the bottom of this window.")
             else
@@ -2374,10 +2374,10 @@ local function UpdateBankFooter()
     end
     local what, cost = BankPurchase()
     local buy = w.actionButton
-    local sb = what == "slot" and ns.SecureBuy and ns.SecureBuy()
+    local sb = what and ns.SecureBuy and ns.SecureBuy()
     if not sb and w.secureBuy and w.secureBuy:IsShown() and not InCombatLockdown() then w.secureBuy:Hide() end
     if sb then
-        -- bag slots: our button presses the game's own Purchase button, and the game asks to confirm
+        -- our button presses the game's own Purchase button, and the game asks to confirm
         sb.tip = ("A new bag slot for your bank costs %s. The game asks you to confirm."):format(cost and ns.Money(cost) or "?")
         if not sb:IsShown() and not InCombatLockdown() then sb:Show() end
         buy:Hide()
@@ -2440,13 +2440,14 @@ end
 
 bankWin.actionButton:SetScript("OnClick", function() ns.BuyBankSlot() end)
 
--- Buy bag slot (banks with bag slots): a secure button that clicks the game's own Purchase button,
+-- Buy bag slot (also on banks with tabs): a secure button that clicks the game's own Purchase button,
 -- which stays out of sight with the game's bank window. A click forwarded this way counts as yours,
 -- so the game allows the purchase: it shows its own question with the price, and Yes buys the slot.
 -- Made the first time it's needed (out of combat), and never given an OnClick of ours.
 function ns.SecureBuy()
     if bankWin.secureBuy then return bankWin.secureBuy end
-    local target = _G.BankFramePurchaseButton
+    local panel = BankFrame and BankFrame.BankPanel or _G.BankPanel
+    local target = (panel and panel.PurchaseButton) or _G.BankFramePurchaseButton
     if not target or InCombatLockdown() then return nil end
     local sb = FlatButton(bankWin.f, "Buy bag slot", 140, "SecureActionButtonTemplate")
     sb:RegisterForClicks("AnyUp", "AnyDown")
