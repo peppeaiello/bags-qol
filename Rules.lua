@@ -479,8 +479,10 @@ function ns.Evaluate(info, isQuest)
             -- something to open (crates, pouches) stays; otherwise nobody sells it at the auction house: vendor
             if info.hasLoot then return "K", "Open it first.", 0 end
             if ns.HasPrices() and vendor > 0 then
-                return "S", "Nobody sells it on the auction house: vendor for " .. Money(vendor * count) .. ".", vendor * count
+                return "S", (bound and "Soulbound, it can't go on the auction house: vendor for "
+                    or "Nobody sells it on the auction house: vendor for ") .. Money(vendor * count) .. ".", vendor * count
             end
+            if bound then return "K", "Soulbound: it can't go on the auction house.", 0 end
             return "K", "No auction price: kept.", 0
         end
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
@@ -522,6 +524,7 @@ function ns.Evaluate(info, isQuest)
             local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
             return v, why, value
         end
+        if info.isBound then return "K", "Soulbound: it can't go on the auction house.", 0 end
         return "K", "No auction price: kept.", 0
     end
 

@@ -1,6 +1,7 @@
 # Changelog
 
-## 1.4.1 (not released yet)
+## 1.4.1
+- Item tooltips: soulbound items say so instead of "No auction price"; the vendor price of one and of the whole stack; characters with the same name show their realm; "Total on account"; "Alt+click to change the label" moved to the bottom.
 - Buying a bank bag slot no longer shows "BagsQoL has been blocked from an action only available to the Blizzard UI": Buy bag slot now presses the game's own Purchase button for you, so the game just asks you to confirm, with the price (the game's bank window stays out of sight).
 - At the banker you can look at your other characters' bags too (the bank window keeps showing your own bank).
 - No more "Cannot anchor to a region dependent on it" error at the auction house when another addon puts its tab after the Scan button.

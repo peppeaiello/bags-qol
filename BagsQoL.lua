@@ -2716,6 +2716,16 @@ local function AddVerdictLines(tooltip)
     if e.boe and e.verdict == "A" then
         tooltip:AddLine("Unbound: sell it before you equip it.", 0.4, 0.9, 1, true)
     end
+    -- the vendor price of one, and of the stack (gear gets it in the comparison lines further down)
+    local info = e.info
+    local sell = info and select(11, ns.GetInfo(info.hyperlink or info.itemID))
+    local compared = info and not db.hideSellLines and ns.SellOptions and ns.SellOptions(info.hyperlink, info.isBound)
+    if sell and sell > 0 and not compared then
+        local n = info.stackCount or 1
+        local txt = ns.Money(sell) .. " each"
+        if n > 1 then txt = txt .. ("  (%s for %d)"):format(ns.Money(sell * n), n) end
+        tooltip:AddDoubleLine("Vendor", txt, 0.8, 0.8, 0.8, 1, 1, 1)
+    end
     -- the auction house market for it, from your scans
     local id = e.info and e.info.itemID
     local book = id and ns.PriceBook and ns.PriceBook()
@@ -2772,6 +2782,14 @@ local function AddVerdictLines(tooltip)
             tooltip:AddDoubleLine("Sold or expired 24h", ("~%d"):format(trend.gone24), 0.6, 0.8, 1, 1, 1, 1)
         end
     end
+    tooltip:Show()
+end
+
+-- the reminder goes last, under every other line of ours
+local function AddHintLine(tooltip)
+    local owner = tooltip:GetOwner()
+    local e = owner and owner.zEntry
+    if not e or not e.verdict or not AnyShown() then return end
     tooltip:AddLine("Alt+click to change the label.", 0.5, 0.5, 0.5)
     tooltip:Show()
 end
@@ -2798,6 +2816,13 @@ local function AddOwnedLines(tooltip, data)
     local inv = BagsQoLDB and BagsQoLDB.inv
     if not id or not inv then return end
     local myKey, myRealm = BankKey(), ns.Realm and ns.Realm() or ""
+    -- two characters with the same name (on different realms): show the realm for both
+    local seen, twin = {}, {}
+    for key, c in pairs(inv) do
+        local nm = c.name or key
+        if seen[nm] then twin[nm] = true end
+        seen[nm] = true
+    end
     local rows, total = {}, 0
     for key, c in pairs(inv) do
         local bags = (c.bags and c.bags[id]) or 0
@@ -2805,7 +2830,7 @@ local function AddOwnedLines(tooltip, data)
         local bank = (c.bank and c.bank[id]) or 0
         if bags + bank > 0 then
             local name = c.name or key
-            if c.realm and c.realm ~= myRealm then name = name .. " (" .. c.realm .. ")" end
+            if c.realm and (c.realm ~= myRealm or twin[name]) then name = name .. " (" .. c.realm .. ")" end
             rows[#rows + 1] = { name = name, n = bags + bank, detail = CountText(bags, bank), class = c.class,
                 me = key == myKey }
             total = total + bags + bank
@@ -2824,7 +2849,7 @@ local function AddOwnedLines(tooltip, data)
         tooltip:AddDoubleLine(("%s: %d"):format(r.name, r.n), r.detail, cr, cg, cb, 0.7, 0.7, 0.7)
     end
     if #rows > 1 then
-        tooltip:AddDoubleLine("Total", tostring(total), 1, 0.82, 0, 1, 1, 1)
+        tooltip:AddDoubleLine("Total on account", tostring(total), 1, 0.82, 0, 1, 1, 1)
     end
     tooltip:Show()
 end
@@ -2949,12 +2974,14 @@ if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataTy
             Safe("sell", AddSellLines, tooltip)
             Safe("counts", AddOwnedLines, tooltip, data)
         end
+        if tooltip == GameTooltip then Safe("hint", AddHintLine, tooltip) end
     end)
 else
     GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
         Safe("label", AddVerdictLines, tooltip)
         Safe("sell", AddSellLines, tooltip)
         Safe("counts", AddOwnedLines, tooltip)
+        Safe("hint", AddHintLine, tooltip)
     end)
     if ItemRefTooltip then
         ItemRefTooltip:HookScript("OnTooltipSetItem", function(tooltip)
