@@ -1594,7 +1594,9 @@ function ns.PlaceDisenchant(header)
     if deButton:GetParent() ~= bagWin.content then deButton:SetParent(bagWin.content) end
     deButton:SetAttribute("macrotext", ("/cast %s\n/use %d %d"):format(name, e.bag, e.slot))
     deButton:ClearAllPoints()
-    deButton:SetPoint("RIGHT", header.value, "LEFT", -8, 0)
+    -- a secure button can't be anchored to a text (a region), only to a frame: anchor it to the header,
+    -- left of its value text
+    deButton:SetPoint("RIGHT", header, "RIGHT", -(math.ceil(header.value:GetStringWidth() or 0) + 8), 0)
     deButton:SetFrameLevel(header:GetFrameLevel() + 2)
     deButton:Show()
 end

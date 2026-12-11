@@ -4,6 +4,7 @@
 - Safer tooltips: if something goes wrong in Bags QoL's tooltip lines, the error is shown once and the tooltip keeps working.
 - Deposit materials and Take to sell no longer get stuck if one move fails.
 - Disenchant material names in tooltips load correctly on this client.
+- Fixed a Lua error when placing the Disenchant next button ("Cannot anchor protected frames to regions").
 
 ## 1.3.0
 - New bank window, with its own place and size. At the banker it opens next to your bags; right-click moves items between them.
