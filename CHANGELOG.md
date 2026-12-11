@@ -1,6 +1,8 @@
 # Changelog
 
 ## 1.4.2 (not released yet)
+- Make Room offers first the quest items whose quests are over for you (worth nothing), then the cheapest items in Sell.
+- Materials some quests still ask for show those quests in the tooltip; one a quest in your log needs is kept (Sell all leaves it alone). Needs QuestieDB.
 - Quest items: the tooltip lists the quests each one is for and where you are with them (in your log with progress, done, not taken, another class or race, repeatable; the other faction's quests are never shown), and the label says "Keep: quest in your log", "Can destroy: its quests are done", "Can destroy: no quest for your faction uses it" or "Not for you". Which quest an item is for comes from QuestieDB when it is installed (optional); without it, only the quests an item starts and the quests in your log.
 - Item tooltips: all Bags QoL lines are grouped under a gold "Bags QoL" title; the label line no longer repeats "Bags QoL:".
 - Soulbound items you can only sell to a vendor no longer repeat the vendor price in a Vendor / Auction / Best comparison.

@@ -409,6 +409,10 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
             or "Quest item: RestedXP and your quests decide when it goes."
         return "Q", why, 0
     end
+    -- a material a quest in your log asks for: kept, so Sell all leaves it alone
+    if not otherChar and ns.QuestNeeded and ns.QuestNeeded(itemID) then
+        return "K", "Keep: a quest in your log needs it.", 0
+    end
     if KEEP_IDS[itemID] then return "K", "Always kept.", 0 end
     for _, n in ipairs(KEEP_NAMES) do
         if name:find(n, 1, true) then return "K", "Always kept.", 0 end
@@ -721,6 +725,28 @@ do
 
     -- What Bags QoL knows about a quest item: rows for the tooltip, and the reason shown under the label.
     -- startQuest: the quest the item starts, as the game tells it (or nil).
+    -- is it an item one of the quests in your log needs? (QuestieDB only)
+    function ns.QuestNeeded(itemID)
+        local list = index and index[itemID]
+        if not list then return false end
+        for _, qid in ipairs(list) do
+            if InLog(qid) then return true end
+        end
+        return false
+    end
+
+    -- for items that aren't quest items: the quests that still ask for it (in your log, not taken, repeatable)
+    function ns.QuestUses(itemID, itemName)
+        if not (index and index[itemID]) then return nil end
+        local out = {}
+        for _, r in ipairs(ns.QuestAdvice(itemID, nil, itemName).rows) do
+            if r.state == "log" or r.state == "open" or r.state == "repeat" then out[#out + 1] = r end
+        end
+        -- yours first
+        table.sort(out, function(a, b) return (a.state == "log") and b.state ~= "log" end)
+        return out
+    end
+
     -- otherChar: the item is another character's (their quests aren't known here): quests listed, no states
     function ns.QuestAdvice(itemID, startQuest, itemName, otherChar)
         Lib()

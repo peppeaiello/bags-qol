@@ -536,7 +536,7 @@ local OPTION_LIST = {
     { key = "hideOverlays", invert = true, label = "Item level, upgrade arrow and BoE on icons",
       tip = "On weapons and armor: the item level (bottom left), a green arrow when it's better than what you wear, and BoE when it binds on equip and isn't bound yet." },
     { key = "roomAt", cycle = { 3, 5, 8, 0, 1, 2 }, label = "Make Room at %s free slots",
-      tip = "When your bags have this many free slots or fewer, the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Click to change the number; 'off' turns it off." },
+      tip = "When your bags have this many free slots or fewer, quest items whose quests are over for you and then the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Click to change the number; 'off' turns it off." },
     { key = "keepOneGroup", invert = true, label = "Split Keep into groups",
       tip = "Keep is shown as Gear, Consumables, Materials and Other, each with its own +/-. Turn it off for one Keep section." },
     { key = "blizzBank", invert = true, label = "Use Bags QoL for the bank",
@@ -1069,6 +1069,9 @@ local function Judge(e, info, isQuest, questID, otherChar)
     else
         e.verdict, e.reason, e.value = verdict, reason, value or 0
     end
+    -- a quest item whose quests are all over for you (Make Room offers it first)
+    e.canDestroy = (not e.manual and not e.otherChar and e.verdict == "Q" and type(e.reason) == "string"
+        and e.reason:find("^Can destroy")) and true or nil
     e.name = ns.GetInfo(info.hyperlink or info.itemID) or ""
     e.quality = info.quality or 1
     local GetInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
@@ -1295,15 +1298,19 @@ end
 ---------------------------------------------------------------------------
 -- Make Room: when the bags are almost full, the cheapest items in Sell are numbered 1, 2, 3
 -- (the same items Sell all would sell: never Keep, Quest, Auction or Disenchant, never blue
--- or better unless you marked it Sell yourself)
+-- or better unless you marked it Sell yourself), after the quest items whose quests are all over
 ---------------------------------------------------------------------------
 local function RoomList()
     local list = {}
     for _, e in ipairs(entries) do
         local info = e.info
-        if info and not e.special and e.verdict == "S" and not info.isLocked and not info.hasNoValue then
-            local q = info.quality or 1
-            if q <= 2 or e.manual then list[#list + 1] = e end
+        if info and not e.special and not info.isLocked then
+            if e.canDestroy then
+                list[#list + 1] = e -- (worth nothing: first)
+            elseif e.verdict == "S" and not info.hasNoValue then
+                local q = info.quality or 1
+                if q <= 2 or e.manual then list[#list + 1] = e end
+            end
         end
     end
     table.sort(list, function(a, b)
@@ -1681,8 +1688,9 @@ roomButton:SetScript("OnClick", function()
     local kind, id = GetCursorInfo()
     if kind ~= "item" or id ~= e.info.itemID then ClearCursor() return end
     local n = cur.stackCount or 1
-    local text = ("Destroy %s%s (worth %s)?\nYou can't undo this."):format(cur.hyperlink or e.name or "?",
-        n > 1 and (" x" .. n) or "", ns.Money(e.value or 0))
+    local why = e.canDestroy and "its quests are over for you" or ("worth " .. ns.Money(e.value or 0))
+    local text = ("Destroy %s%s (%s)?\nYou can't undo this."):format(cur.hyperlink or e.name or "?",
+        n > 1 and (" x" .. n) or "", why)
     StaticPopup_Show("BAGSQOL_DESTROY", text, nil,
         { id = e.info.itemID, bag = e.bag, slot = e.slot, link = cur.hyperlink, count = n })
 end)
@@ -2002,8 +2010,9 @@ local function UpdateBagFooter()
     -- Make room: away from merchants, when the bags are at the limit
     local first = (not atMerchant and RoomActive()) and RoomList()[1]
     if first then
-        roomButton.tip = ("Destroy item 1 to free a slot: %s (worth %s). It asks first."):format(
-            first.info.hyperlink or first.name or "?", ns.Money(first.value or 0))
+        roomButton.tip = ("Destroy item 1 to free a slot: %s (%s). It asks first."):format(
+            first.info.hyperlink or first.name or "?",
+            first.canDestroy and "its quests are over for you" or ("worth " .. ns.Money(first.value or 0)))
         roomButton:Show()
         busy = true
     else
@@ -2808,6 +2817,17 @@ local function AddVerdictLines(tooltip)
             tooltip:AddLine("Reading Questie's quests...", 0.5, 0.5, 0.5)
         elseif #advice.rows == 0 and not advice.hidden then
             tooltip:AddLine("No quest known for it.", 0.5, 0.5, 0.5)
+        end
+    elseif ns.QuestUses and e.info and e.info.itemID and not e.otherChar then
+        -- a material some quests still ask for (not taken yet, or in your log)
+        local rows = ns.QuestUses(e.info.itemID, ns.GetInfo(e.info.hyperlink or e.info.itemID))
+        if rows and #rows > 0 then
+            for i = 1, math.min(#rows, 3) do
+                local r = rows[i]
+                local c = r.state == "log" and { 1, 0.82, 0.2 } or { 1, 1, 1 }
+                tooltip:AddDoubleLine("Quest: " .. r.title, r.text, 0.85, 0.85, 0.85, c[1], c[2], c[3])
+            end
+            if #rows > 3 then tooltip:AddLine(("...and %d more quests"):format(#rows - 3), 0.6, 0.6, 0.6) end
         end
     end
     if e.boe and e.verdict == "A" then
