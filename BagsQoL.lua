@@ -638,12 +638,26 @@ local function AddBadge(b)
         b.upArrow:SetTexture("Interface\\Buttons\\Arrow-Up-Up")
         b.upArrow:SetVertexColor(0.3, 1, 0.3)
     end
-    -- Make Room: 1, 2, 3 on the cheapest items to throw away
+    -- Make Room: 1, 2, 3 on the cheapest items to throw away, on a dark disc with an orange ring
+    -- (so it never reads as a stack count)
+    local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+    b.roomRing = b:CreateTexture(nil, "OVERLAY", nil, 5)
+    b.roomRing:SetTexture(CIRCLE)
+    b.roomRing:SetSize(18, 18)
+    b.roomRing:SetPoint("TOPRIGHT", 1, 1)
+    b.roomRing:SetVertexColor(1, 0.55, 0.2, 1)
+    b.roomRing:Hide()
+    b.roomDisc = b:CreateTexture(nil, "OVERLAY", nil, 6)
+    b.roomDisc:SetTexture(CIRCLE)
+    b.roomDisc:SetSize(15, 15)
+    b.roomDisc:SetPoint("CENTER", b.roomRing, "CENTER")
+    b.roomDisc:SetVertexColor(0.05, 0.05, 0.05, 0.95)
+    b.roomDisc:Hide()
     b.roomNum = b:CreateFontString(nil, "OVERLAY")
-    b.roomNum:SetFont(STANDARD_TEXT_FONT, 14, "THICKOUTLINE")
-    b.roomNum:SetPoint("TOPRIGHT", -2, -2)
+    b.roomNum:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+    b.roomNum:SetPoint("CENTER", b.roomRing, "CENTER", 0, 0)
     b.roomNum:SetDrawLayer("OVERLAY", 7)
-    b.roomNum:SetTextColor(1, 0.55, 0.2)
+    b.roomNum:SetTextColor(1, 0.65, 0.25)
 end
 
 -- item level, upgrade arrow, BoE and the Make Room number on one icon
@@ -661,6 +675,8 @@ local function ShowOverlays(b, e)
     local room = e and e.info and e.roomRank
     b.roomNum:SetText(room or "")
     b.roomNum:SetShown(room ~= nil)
+    b.roomRing:SetShown(room ~= nil)
+    b.roomDisc:SetShown(room ~= nil)
     b.upArrow:SetShown(gear and e.upgrade and not room and true or false)
 end
 
