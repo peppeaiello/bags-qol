@@ -2268,6 +2268,7 @@ end
 -- Disenchant next: a button on the Disenchant section's header. One click = one item (the game allows no
 -- more), the least valuable first. A secure button: it can't change during combat, so it hides then.
 ---------------------------------------------------------------------------
+do
 local DISENCHANT_ID = 13262
 local deButton = FlatButton(UIParent, "Disenchant next", 104, "SecureActionButtonTemplate")
 deButton:RegisterForClicks("AnyUp", "AnyDown")
@@ -2341,6 +2342,7 @@ deEvents:SetScript("OnEvent", function(_, event)
         deButton:SetParent(UIParent)
     elseif ns.Layout then ns.Layout() end
 end)
+end -- (do: Lua allows only 200 locals at the top of a file)
 
 local function UpdateBankFooter()
     local w = bankWin
@@ -2564,6 +2566,7 @@ local function SellIfSame(e)
 end
 ns.SellIfSame = SellIfSame
 
+do
 local STEP, STEP_PAUSE = 6, 0.25 -- items per step, and the pause between steps (the server drops sales sent too fast)
 
 local function SellBatch()
@@ -2607,10 +2610,12 @@ bagWin.actionButton:SetScript("OnClick", function()
     for k = 1, n do value = value + (list[k].value or 0) end
     StaticPopup_Show("BAGSQOL_SELL_ALL", n, ns.Money(value))
 end)
+end -- (do)
 
 ---------------------------------------------------------------------------
 -- Auto-sell at merchants (Options): greys, and/or everything in Sell
 ---------------------------------------------------------------------------
+do
 local AUTO_BATCH = 8      -- items sold at a time
 local AUTO_PAUSE = 0.25   -- seconds between two batches (the server drops sales sent too fast)
 
@@ -2661,6 +2666,7 @@ function ns.AutoSell()
     end
     Batch()
 end
+end -- (do: Lua allows only 200 locals at the top of a file)
 
 ---------------------------------------------------------------------------
 -- Tooltip: our label and its reason under the item's own lines
@@ -3184,6 +3190,8 @@ end)
 -- Nothing is measured until you start it, and everything goes back as it was when you stop.
 ---------------------------------------------------------------------------
 local perf -- nil, or { started, stats = { [label] = { n, total, max } }, saved = {...} }
+local PerfStart, PerfStop
+do -- (Lua allows only 200 locals at the top of a file)
 local clock = debugprofilestop
 
 local function Note(label, ms)
@@ -3211,7 +3219,7 @@ frameWatch:SetScript("OnUpdate", function(_, elapsed)
     Note(key, elapsed * 1000)
 end)
 
-local function PerfStart()
+function PerfStart()
     perf = { started = GetTime(), stats = {}, saved = { buttons = {} } }
     -- the whole hover: the game's tooltip plus every addon that adds lines
     for _, list in pairs(buttons) do
@@ -3233,7 +3241,7 @@ local function PerfStart()
     print("|cffd4a84bBags QoL|r: measuring - now hover your items (with the auction house open), then type |cffffd140/qb perf|r again.")
 end
 
-local function PerfStop()
+function PerfStop()
     local p = perf
     perf = nil
     frameWatch:Hide()
@@ -3254,6 +3262,7 @@ local function PerfStop()
         print(("  %s: %d, %.1f, %.1f"):format(label, s[1], s[2] / s[1], s[3]))
     end
 end
+end -- (do)
 
 ---------------------------------------------------------------------------
 -- /bagsqol and /qb
