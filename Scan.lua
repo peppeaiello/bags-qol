@@ -562,13 +562,33 @@ local function LastTab(parent)
     return best
 end
 
+-- true if frame is placed (directly or through others) relative to target: anchoring target to it
+-- would make a loop, which the game refuses
+local function AnchoredTo(frame, target, depth)
+    depth = depth or 0
+    if depth > 20 or not frame or not frame.GetNumPoints then return false end
+    local ok, n = pcall(frame.GetNumPoints, frame)
+    if not ok or not n then return false end
+    for i = 1, n do
+        local _, rel = frame:GetPoint(i)
+        if rel == target or (rel and AnchoredTo(rel, target, depth + 1)) then return true end
+    end
+    return false
+end
+
 local function PlaceButton(parent)
     if not button then return end
     local last = LastTab(parent)
+    if last and AnchoredTo(last, button) then last = nil end -- another addon's tab placed after ours
+    -- (if the place to the right of the tabs is taken by a tab hanging on ours, stay where we are)
+    if not last and button:GetNumPoints() > 0 then
+        local _, rel = button:GetPoint(1)
+        if rel and rel ~= parent then return end
+    end
     button:ClearAllPoints()
-    if last then
-        button:SetPoint("TOPLEFT", last, "TOPRIGHT", 3, 0)
-    else
+    local ok = last and pcall(button.SetPoint, button, "TOPLEFT", last, "TOPRIGHT", 3, 0)
+    if not ok then
+        button:ClearAllPoints()
         button:SetPoint("TOPRIGHT", parent, "BOTTOMRIGHT", -10, 2)
     end
 end
