@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.4.2 (not released yet)
+- Quest items: the tooltip lists the quests each one is for and where you are with them (in your log with progress, done, not taken, other faction or class, repeatable), and the label says "Keep: quest in your log", "Can destroy: its quests are done" or "Not for you". Which quest an item is for comes from QuestieDB when it is installed (optional); without it, only the quests an item starts and the quests in your log.
 - Item tooltips: all Bags QoL lines are grouped under a gold "Bags QoL" title; the label line no longer repeats "Bags QoL:".
 - Soulbound items you can only sell to a vendor no longer repeat the vendor price in a Vendor / Auction / Best comparison.
 - Items that start a quest always go to Quest (also in saved banks and other characters' bags).

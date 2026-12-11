@@ -1046,7 +1046,8 @@ local MAX_TRIES = 3
 local function Judge(e, info, isQuest, questID)
     e.info = info
     e.quest = (isQuest or questID) and true or nil
-    local verdict, reason, value, loading, upgrade = ns.Evaluate(info, e.quest, questID and true or nil)
+    e.questStart = questID
+    local verdict, reason, value, loading, upgrade = ns.Evaluate(info, e.quest, questID)
     e.upgrade = upgrade or nil
     if loading and (tries[info.itemID] or 0) < MAX_TRIES then
         pending[info.itemID] = true
@@ -2789,6 +2790,24 @@ local function AddVerdictLines(tooltip)
     local right = (e.value and e.value > 0) and ns.Money(e.value) or ""
     tooltip:AddDoubleLine(v.label .. (e.manual and " (set by you)" or ""), right, c[1], c[2], c[3], 1, 1, 1)
     if e.reason then tooltip:AddLine(e.reason, 0.8, 0.8, 0.8, true) end
+    -- quest items: each quest it's for, and where you are with it
+    if e.verdict == "Q" and ns.QuestAdvice and e.info and e.info.itemID then
+        local name = ns.GetInfo(e.info.hyperlink or e.info.itemID)
+        local advice = ns.QuestAdvice(e.info.itemID, e.questStart, name)
+        local colors = { log = { 1, 0.82, 0.2 }, done = { 0.45, 0.85, 0.45 }, closed = { 0.45, 0.85, 0.45 },
+            other = { 1, 0.45, 0.4 }, ["repeat"] = { 0.5, 0.75, 1 }, open = { 1, 1, 1 } }
+        for _, r in ipairs(advice.rows) do
+            local c = colors[r.state] or colors.open
+            tooltip:AddDoubleLine(r.kind .. ": " .. r.title, r.text, 0.85, 0.85, 0.85, c[1], c[2], c[3])
+        end
+        if advice.noDB and #advice.rows == 0 then
+            tooltip:AddLine("Install Questie to see which quest it's for.", 0.5, 0.5, 0.5, true)
+        elseif advice.loading then
+            tooltip:AddLine("Reading Questie's quests...", 0.5, 0.5, 0.5)
+        elseif #advice.rows == 0 then
+            tooltip:AddLine("No quest known for it.", 0.5, 0.5, 0.5)
+        end
+    end
     if e.boe and e.verdict == "A" then
         tooltip:AddLine("Unbound: sell it before you equip it.", 0.4, 0.9, 1, true)
     end
@@ -3247,6 +3266,7 @@ events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("LOOT_READY")
 events:RegisterEvent("QUEST_ACCEPTED")
 events:RegisterEvent("QUEST_REMOVED")
+events:RegisterEvent("QUEST_TURNED_IN")
 -- the bank (some of these don't exist on every client)
 for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
         "PLAYERBANKBAGSLOTS_CHANGED", "PLAYERREAGENTBANKSLOTS_CHANGED", "BANK_TABS_CHANGED",

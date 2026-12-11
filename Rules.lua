@@ -401,11 +401,13 @@ function ns.Evaluate(info, isQuest, startsQuest)
     local vendor = (info.hasNoValue and 0) or sellPrice or 0
     local bound = info.isBound and true or false
 
-    if startsQuest then
-        return "Q", "Starts a quest.", 0
-    end
-    if isQuest or classID == 12 then
-        return "Q", "Quest item: RestedXP and your quests decide when it goes.", 0
+    -- startsQuest: the ID of the quest the item starts (the game tells it), or nil
+    if startsQuest or isQuest or classID == 12 then
+        local advice = ns.QuestAdvice and ns.QuestAdvice(itemID, startsQuest, name)
+        local why = advice and advice.reason
+            or (startsQuest and "Starts a quest.")
+            or "Quest item: RestedXP and your quests decide when it goes."
+        return "Q", why, 0
     end
     if KEEP_IDS[itemID] then return "K", "Always kept.", 0 end
     for _, n in ipairs(KEEP_NAMES) do
@@ -533,4 +535,215 @@ function ns.Evaluate(info, isQuest, startsQuest)
 
     -- Bags, ammo, reagents, keys: keep
     return "K", "Kept by default.", 0
+end
+
+---------------------------------------------------------------------------
+-- Quest items: which quest each one is for, and whether you still need it.
+-- The game alone knows the quest an item starts and the quests in your log. Which quest an item is
+-- for when that quest isn't in your log comes from QuestieDB, read only if it's installed (through
+-- its public GetLibQuestieDB): without it, or if its interface ever changes, nothing breaks.
+---------------------------------------------------------------------------
+do
+    local QDB_CONTRACT = 6 -- the QuestieDB interface this was written against
+    local lib            -- nil: not tried yet; false: no QuestieDB
+    local index          -- itemID -> { questID, ... } (nil while being built)
+    local building = false
+
+    local function Lib()
+        -- (asked again until QuestieDB is there: it may load after us)
+        if lib == nil and type(GetLibQuestieDB) == "function" then
+            lib = false
+            do
+                local ok, l = pcall(GetLibQuestieDB, QDB_CONTRACT, ADDON)
+                if ok and type(l) == "table" and type(l.Quest) == "table" and type(l.Quest.Get) == "function"
+                    and type(l.Quest.GetAllIds) == "function" then
+                    lib = l
+                end
+            end
+        end
+        return lib or nil
+    end
+
+    local function QGet(qid, key)
+        local ok, v = pcall(lib.Quest.Get, qid, key)
+        if ok then return v end
+    end
+
+    -- every quest once, a few hundred per frame (so the game never stalls), noting the items each one needs
+    local function BuildIndex()
+        if building or index or not Lib() then return end
+        building = true
+        local ok, ids = pcall(lib.Quest.GetAllIds)
+        if not ok or type(ids) ~= "table" then building = false lib = false return end
+        local found, i = {}, 1
+        local function Add(item, qid)
+            if type(item) ~= "number" or item <= 0 then return end
+            local list = found[item]
+            if not list then list = {} found[item] = list end
+            for _, q in ipairs(list) do if q == qid then return end end
+            list[#list + 1] = qid
+        end
+        local f = CreateFrame("Frame")
+        f:SetScript("OnUpdate", function(self)
+            for _ = 1, 250 do
+                local qid = ids[i]
+                if not qid then
+                    self:SetScript("OnUpdate", nil)
+                    index, building = found, false
+                    if ns.Refresh then ns.Refresh() end -- labels with the new knowledge
+                    return
+                end
+                i = i + 1
+                local obj = QGet(qid, "objectives")
+                if type(obj) == "table" and type(obj[3]) == "table" then
+                    for _, o in ipairs(obj[3]) do if type(o) == "table" then Add(o[1], qid) end end
+                end
+                Add(QGet(qid, "sourceItemId"), qid)
+                local req = QGet(qid, "requiredSourceItems")
+                if type(req) == "table" then for _, it in ipairs(req) do Add(it, qid) end end
+                local by = QGet(qid, "startedBy")
+                if type(by) == "table" and type(by[3]) == "table" then
+                    for _, it in ipairs(by[3]) do Add(it, qid) end
+                end
+            end
+        end)
+    end
+
+    local loader = CreateFrame("Frame")
+    loader:RegisterEvent("PLAYER_LOGIN")
+    loader:SetScript("OnEvent", function() C_Timer.After(5, BuildIndex) end)
+
+    -- is bit n (1 = first) set in a mask? (plain arithmetic: some race masks go past 32 bits)
+    local function HasBit(mask, n)
+        return math.floor(mask / 2 ^ (n - 1)) % 2 == 1
+    end
+
+    local CLASS_NAME = {}
+    local function ClassName(id)
+        if CLASS_NAME[id] == nil then
+            local info = C_CreatureInfo and C_CreatureInfo.GetClassInfo and C_CreatureInfo.GetClassInfo(id)
+            CLASS_NAME[id] = info and info.className or false
+        end
+        return CLASS_NAME[id] or nil
+    end
+
+    local function Done(qid)
+        return C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(qid) or false
+    end
+    local function InLog(qid)
+        if C_QuestLog and C_QuestLog.IsOnQuest then return C_QuestLog.IsOnQuest(qid) end
+        return C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(qid) ~= nil
+    end
+
+    local function Title(qid)
+        local t = lib and QGet(qid, "name")
+        if type(t) ~= "string" and C_QuestLog and C_QuestLog.GetTitleForQuestID then
+            t = C_QuestLog.GetTitleForQuestID(qid)
+            if not t and C_QuestLog.RequestLoadQuestByID then C_QuestLog.RequestLoadQuestByID(qid) end
+        end
+        return t or ("quest " .. qid)
+    end
+
+    -- your progress on the item objective of a quest in your log ("1/5"), from the game
+    local function Progress(qid, itemName)
+        if not (itemName and C_QuestLog and C_QuestLog.GetQuestObjectives) then return nil end
+        local objs = C_QuestLog.GetQuestObjectives(qid)
+        for _, o in ipairs(objs or {}) do
+            if o.type == "item" and o.text and o.text:find(itemName, 1, true) then
+                return ("%d/%d"):format(o.numFulfilled or 0, o.numRequired or 0)
+            end
+        end
+    end
+
+    -- one quest, for you: state = "log", "done", "closed", "other", "repeat" or "open"
+    local function QuestState(qid)
+        if InLog(qid) then return "log" end
+        local special = lib and QGet(qid, "specialFlags")
+        local repeatable = type(special) == "number" and special % 2 == 1
+        if Done(qid) and not repeatable then return "done" end
+        if lib then
+            local races = QGet(qid, "requiredRaces")
+            local _, _, race = UnitRace("player")
+            if type(races) == "number" and races > 0 and race and not HasBit(races, race) then
+                local f = UnitFactionGroup("player")
+                return "other", (f == "Horde" and "Alliance only") or (f == "Alliance" and "Horde only") or "not your race"
+            end
+            local classes = QGet(qid, "requiredClasses")
+            local _, _, class = UnitClass("player")
+            if type(classes) == "number" and classes > 0 and class and not HasBit(classes, class) then
+                local only
+                for c = 1, 12 do
+                    if HasBit(classes, c) then
+                        only = only and "other classes only" or ((ClassName(c) or "another class") .. " only")
+                    end
+                end
+                return "other", only or "not your class"
+            end
+            -- gone for good: a quest it excludes, or the one after it, is done or under way
+            local function Any(list)
+                if type(list) == "number" then list = { list } end
+                for _, q in ipairs(type(list) == "table" and list or {}) do
+                    if Done(q) or InLog(q) then return true end
+                end
+            end
+            if Any(QGet(qid, "exclusiveTo")) or Any(QGet(qid, "nextQuestInChain")) then return "closed" end
+        end
+        if repeatable then return "repeat" end
+        return "open"
+    end
+
+    local STATE_TEXT = { log = "in your log", done = "done", closed = "no longer available", ["repeat"] = "repeatable" }
+
+    -- What Bags QoL knows about a quest item: rows for the tooltip, and the reason shown under the label.
+    -- startQuest: the quest the item starts, as the game tells it (or nil).
+    function ns.QuestAdvice(itemID, startQuest, itemName)
+        Lib()
+        if lib and not index then BuildIndex() end
+        local rows, seen = {}, {}
+        local log, finished, other, open = 0, 0, 0, 0
+        local function Row(qid, kind)
+            if seen[qid] then return end
+            seen[qid] = true
+            local state, why = QuestState(qid)
+            local text = STATE_TEXT[state] or why
+            if state == "log" then
+                local p = Progress(qid, itemName)
+                if p then text = text .. " (" .. p .. ")" end
+                log = log + 1
+            elseif state == "done" or state == "closed" then
+                finished = finished + 1
+            elseif state == "other" then
+                other = other + 1
+            else
+                open = open + 1
+                if state == "open" then
+                    local lvl = lib and QGet(qid, "questLevel")
+                    text = (type(lvl) == "number" and lvl > 0) and ("not taken (level %d)"):format(lvl) or "not taken"
+                end
+            end
+            rows[#rows + 1] = { kind = kind, title = Title(qid), text = text, state = state }
+        end
+        if startQuest then Row(startQuest, "Starts") end
+        local fromDB = lib and index and index[itemID]
+        if fromDB then
+            local starts = lib.Item and type(lib.Item.Get) == "function" and select(2, pcall(lib.Item.Get, itemID, "startQuest"))
+            for _, qid in ipairs(fromDB) do Row(qid, qid == starts and "Starts" or "For") end
+        end
+        local reason
+        if log > 0 then
+            reason = "Keep: quest in your log."
+        elseif #rows > 0 and open == 0 and finished > 0 then
+            reason = "Can destroy: its quests are done."
+        elseif #rows > 0 and open == 0 and finished == 0 and other > 0 then
+            reason = "Not for you."
+        elseif startQuest then
+            reason = "Starts a quest."
+        end
+        return {
+            rows = rows,
+            reason = reason,
+            loading = lib and not index or nil,          -- QuestieDB still being read
+            noDB = not lib or nil,                        -- no QuestieDB installed
+        }
+    end
 end
