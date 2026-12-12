@@ -1,6 +1,8 @@
 # Changelog
 
 ## 1.4.3 (not released yet)
+- New Overview window (the coin button, or /qb overview): what your things are worth, your quest items and which ones you can destroy, and what sells well over its average price right now.
+- Average price in the item tooltip, from your auction house scans of the last 14 days (it needs scans on 3 different days), with "Good time to sell" or "wait if you can".
 - The new-item glow is only on what you just got: one more Soul Shard no longer lights up all the others.
 
 ## 1.4.2

@@ -822,6 +822,8 @@ do
             reason = "Not for you."
         elseif startQuest then
             reason = "Starts a quest."
+        elseif #rows == 0 and LogAsksFor(itemName) then
+            reason = "Keep: quest in your log." -- (the game's own log says it, also without QuestieDB)
         end
         return {
             rows = rows,

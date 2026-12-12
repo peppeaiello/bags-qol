@@ -513,6 +513,16 @@ table.insert(bagWin.headerButtons, optionsButton)
 table.insert(bagWin.headerButtons, bankButton)
 bankButton.tip = "Open your bank. Away from the banker it shows what was there at your last visit."
 
+do -- (the Overview window itself is further down)
+    local b = FlatButton(f, "Overview", 60)
+    b:SetPoint("RIGHT", bankButton, "LEFT", -4, 0)
+    MakeIconButton(b, "Overview", "Interface\\Icons\\INV_Misc_Coin_01")
+    table.insert(bagWin.headerButtons, b)
+    b.tip = "What your things are worth, what to do with your quest items, and what sells well right now."
+    b:SetScript("OnClick", function() if ns.ToggleOverview then ns.ToggleOverview() end end)
+    ns.overviewButton = b
+end
+
 local options = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
 options:SetFrameLevel(f:GetFrameLevel() + 20)
 options:SetPoint("TOPRIGHT", optionsButton, "BOTTOMRIGHT", 0, -4)
@@ -1065,7 +1075,8 @@ local function Judge(e, info, isQuest, questID, otherChar)
     e.otherChar = otherChar or nil
     local verdict, reason, value, loading, upgrade = ns.Evaluate(info, e.quest, questID, e.otherChar)
     e.upgrade = upgrade or nil
-    if loading and (tries[info.itemID] or 0) < MAX_TRIES then
+    -- (already waiting for it: the same refresh can meet an item more than once)
+    if loading and not pending[info.itemID] and (tries[info.itemID] or 0) < MAX_TRIES then
         pending[info.itemID] = true
         tries[info.itemID] = (tries[info.itemID] or 0) + 1
     end
@@ -1074,7 +1085,7 @@ local function Judge(e, info, isQuest, questID, otherChar)
         e.verdict, e.manual = manual, true
         e.reason = "You set this label by hand (Alt+click to change)."
         local vendor = select(11, ns.GetInfo(info.hyperlink or info.itemID)) or 0
-        local ah = ns.AuctionPrice(info.itemID)
+        local ah = not info.isBound and ns.AuctionPrice(info.itemID) -- (a soulbound one can't be auctioned)
         e.value = (manual == "A" and ah and ah * (info.stackCount or 1)) or vendor * (info.stackCount or 1)
         if manual == "D" then
             -- worth in materials, like the automatic Disenchant label (0 when it can't be disenchanted)
@@ -2527,7 +2538,9 @@ end)
 -- Refresh
 ---------------------------------------------------------------------------
 local dirty = true
-local function AnyShown() return bagWin.f:IsShown() or bankWin.f:IsShown() end
+local function AnyShown()
+    return bagWin.f:IsShown() or bankWin.f:IsShown() or (ns.overview and ns.overview:IsShown()) or false
+end
 
 -- force: also read again prices, professions and alts (otherwise at most every 30 seconds)
 local function Refresh(force)
@@ -2538,6 +2551,7 @@ local function Refresh(force)
     if bankWin.f:IsShown() or atBank then ScanBank() end
     Layout()
     UpdateFooter()
+    if ns.UpdateOverview then ns.UpdateOverview() end
 end
 ns.Refresh = Refresh
 
@@ -2551,6 +2565,311 @@ local function QueueRefresh()
         refreshQueued = false
         Refresh()
     end)
+end
+
+---------------------------------------------------------------------------
+-- Overview: a window of its own about your character: what your things are worth, your quest items
+-- and what sells over its average price. It only shows: selling and destroying stay in the bags window.
+-- Always about you, also while the other windows show another character.
+---------------------------------------------------------------------------
+do
+    local W, PADO, ICON_S, MAX_ICONS, MAX_GOOD = 300, 12, 28, 16, 5
+    local GREY, WHITE, GOLD, GREEN = { 0.6, 0.6, 0.6 }, { 0.9, 0.9, 0.9 }, { 1, 0.82, 0.25 }, { 0.35, 0.85, 0.45 }
+    local ov
+    local heads, rows, icons = {}, {}, {}
+    local usedHeads, usedRows, usedIcons, y = 0, 0, 0, 0
+
+    local function Place()
+        ov:ClearAllPoints()
+        local p = db.overviewPos
+        if p then
+            ov:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+        else
+            ov:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+        end
+    end
+
+    local function Create()
+        ov = CreateFrame("Frame", "BagsQoLOverviewFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
+        ov:Hide()
+        ov:SetSize(W, 200)
+        ov:SetFrameStrata("HIGH")
+        ov:SetToplevel(true)
+        ov:SetClampedToScreen(true)
+        ov:SetMovable(true)
+        ov:EnableMouse(true)
+        ov:RegisterForDrag("LeftButton")
+        ov:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        ov:SetBackdropColor(0.05, 0.05, 0.07, 0.95)
+        ov:SetBackdropBorderColor(0.60, 0.48, 0.25, 0.9)
+        tinsert(UISpecialFrames, "BagsQoLOverviewFrame")
+        ov:SetScript("OnDragStart", function(self) self:StartMoving() end)
+        ov:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            -- kept by its top left corner, so it grows downwards when there is more to show
+            local left, top = self:GetLeft(), self:GetTop()
+            if left and top then
+                db.overviewPos = { "TOPLEFT", "BOTTOMLEFT", left, top }
+                Place()
+            end
+        end)
+        local title = ov:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        title:SetPoint("TOPLEFT", PADO, -10)
+        title:SetText("Overview")
+        ov.who = ov:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        ov.who:SetPoint("LEFT", title, "RIGHT", 8, -1)
+        ov.who:SetTextColor(0.75, 0.75, 0.75)
+        local close = CreateFrame("Button", nil, ov, "UIPanelCloseButton")
+        close:SetSize(24, 24)
+        close:SetPoint("TOPRIGHT", -4, -5)
+        close:SetScript("OnClick", function() ov:Hide() end)
+        ov:SetScript("OnShow", function()
+            SetActive(ns.overviewButton, true)
+            if dirty then Refresh(true) else ns.UpdateOverview() end
+        end)
+        ov:SetScript("OnHide", function() SetActive(ns.overviewButton, false) end)
+        ns.overview = ov
+        Place()
+    end
+
+    local function Head(text)
+        usedHeads = usedHeads + 1
+        local h = heads[usedHeads]
+        if not h then
+            h = { text = ov:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), line = ov:CreateTexture(nil, "ARTWORK") }
+            h.text:SetTextColor(0.83, 0.66, 0.29)
+            h.line:SetHeight(1)
+            h.line:SetTexture("Interface\\Buttons\\WHITE8X8")
+            h.line:SetVertexColor(0.60, 0.48, 0.25, 0.6)
+            h.line:SetPoint("LEFT", h.text, "RIGHT", 8, 0)
+            h.line:SetPoint("RIGHT", ov, "RIGHT", -PADO, 0)
+            heads[usedHeads] = h
+        end
+        y = y + 8
+        h.text:ClearAllPoints()
+        h.text:SetPoint("TOPLEFT", PADO, -y)
+        h.text:SetText(text)
+        h.text:Show() h.line:Show()
+        y = y + 18
+    end
+
+    local function Row(left, right, lc, rc, indent, height)
+        usedRows = usedRows + 1
+        local r = rows[usedRows]
+        if not r then
+            r = { left = ov:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"),
+                right = ov:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") }
+            r.left:SetJustifyH("LEFT")
+            r.left:SetWordWrap(false)
+            r.right:SetJustifyH("RIGHT")
+            rows[usedRows] = r
+        end
+        height = height or 16
+        lc, rc = lc or WHITE, rc or WHITE
+        r.right:ClearAllPoints()
+        r.right:SetPoint("RIGHT", ov, "TOPRIGHT", -PADO, -(y + height / 2))
+        r.right:SetText(right or "")
+        r.right:SetTextColor(rc[1], rc[2], rc[3])
+        r.left:ClearAllPoints()
+        r.left:SetPoint("LEFT", ov, "TOPLEFT", PADO + (indent or 0), -(y + height / 2))
+        r.left:SetPoint("RIGHT", r.right, "LEFT", -6, 0)
+        r.left:SetText(left)
+        r.left:SetTextColor(lc[1], lc[2], lc[3])
+        r.left:Show() r.right:Show()
+        y = y + height
+    end
+
+    -- an item's picture, with its normal tooltip (nothing happens on a click)
+    local function Icon(e, x, size)
+        usedIcons = usedIcons + 1
+        local b = icons[usedIcons]
+        if not b then
+            b = CreateFrame("Frame", nil, ov)
+            b:EnableMouse(true)
+            b.edge = b:CreateTexture(nil, "BACKGROUND")
+            b.edge:SetAllPoints()
+            b.edge:SetTexture("Interface\\Buttons\\WHITE8X8")
+            b.tex = b:CreateTexture(nil, "ARTWORK")
+            b.tex:SetPoint("TOPLEFT", 1, -1)
+            b.tex:SetPoint("BOTTOMRIGHT", -1, 1)
+            b.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+            b.count:SetPoint("BOTTOMRIGHT", -1, 2)
+            b.zNoHint = true -- (no Alt+click here)
+            b:SetScript("OnEnter", function(self)
+                local en = self.zEntry
+                if not (en and en.info) then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                if en.ghost then
+                    GameTooltip:SetHyperlink(en.info.hyperlink or ("item:" .. en.info.itemID))
+                else
+                    GameTooltip:SetBagItem(en.bag, en.slot)
+                end
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            b:SetScript("OnHide", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+            icons[usedIcons] = b
+        end
+        b.zEntry = e
+        b:SetSize(size, size)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", x, -y)
+        b.tex:SetTexture(e.info.iconFileID)
+        local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[e.quality or 1]
+        b.edge:SetVertexColor(c and c.r or 0.6, c and c.g or 0.6, c and c.b or 0.6, 1)
+        local n = e.info.stackCount or 1
+        b.count:SetText((n > 1 and size >= ICON_S) and n or "")
+        b:Show()
+    end
+
+    -- how many slots and how much money a label has in a list (what is in special bags counts too)
+    local function Sum(list, verdict)
+        local n, value = 0, 0
+        for _, e in ipairs(list) do
+            if e.info and e.verdict == verdict then n, value = n + 1, value + (e.value or 0) end
+        end
+        return n, value
+    end
+    local function Items(n) return ("|cff999999(%d item%s)|r"):format(n, n == 1 and "" or "s") end
+
+    local function Worth(bank, saved)
+        Head("Worth")
+        local total = GetMoney()
+        Row("Your gold", ns.Money(total))
+        for _, v in ipairs({ { "A", "To auction " }, { "D", "To disenchant " }, { "S", "To sell " } }) do
+            local n, value = Sum(entries, v[1])
+            if n > 0 or v[1] ~= "D" then
+                Row(v[2] .. Items(n), ns.Money(value), ns.VERDICT[v[1]].color)
+                total = total + value
+            end
+        end
+        if saved then
+            local value = 0
+            for _, k in ipairs({ "A", "D", "S" }) do value = value + select(2, Sum(bank, k)) end
+            Row("In your bank, to sell |cff999999(" .. (atBank and "now" or Ago(saved.t)) .. ")|r", ns.Money(value))
+            total = total + value
+        else
+            Row("Your bank: visit a banker once", "", GREY)
+        end
+        Row("Total (estimate)", ns.Money(total), GOLD, GOLD, 0, 20)
+        if not ns.HasPrices() then Row("Scan the auction house to see auction values.", "", GREY) end
+    end
+
+    local function QuestItems()
+        Head("Quest items in your bags")
+        local n = { log = 0, open = 0, other = 0, done = 0, unknown = 0 }
+        local over, loading, noDB, any = {}, nil, nil, false
+        for _, e in ipairs(entries) do
+            if e.info and e.verdict == "Q" then
+                any = true
+                local a = ns.QuestAdvice(e.info.itemID, e.questStart, e.name)
+                loading, noDB = loading or a.loading, noDB or a.noDB
+                if e.canDestroy then
+                    over[#over + 1] = e
+                elseif a.reason and a.reason:find("^Keep") then
+                    n.log = n.log + 1
+                else
+                    local state = "unknown"
+                    for _, r in ipairs(a.rows) do
+                        if r.state == "open" or r.state == "repeat" then state = "open" break end
+                        if r.state == "other" then state = "other"
+                        elseif (r.state == "done" or r.state == "closed") and state == "unknown" then state = "done" end
+                    end
+                    n[state] = n[state] + 1
+                end
+            end
+        end
+        if not any then Row("None.", "", GREY) return end
+        if n.log > 0 then Row("Quest in your log: keep", n.log, nil, GOLD) end
+        if n.open > 0 then Row("Quest not taken yet", n.open) end
+        if n.other > 0 then Row("Another class or race", n.other) end
+        if n.done > 0 then Row("Quest done", n.done) end
+        if n.unknown > 0 then Row((loading or noDB) and "Quest not known yet" or "No quest known", n.unknown) end
+        if loading then Row("Reading Questie's quests...", "", GREY)
+        elseif noDB then Row("Install Questie to know more about them.", "", GREY) end
+        if #over > 0 then
+            Row("Can destroy: no quest needs them", #over, nil, GREEN)
+            y = y + 2
+            local cols = math.floor((W - PADO * 2 + 4) / (ICON_S + 4))
+            local shown = math.min(#over, MAX_ICONS)
+            for i = 1, shown do
+                local col = (i - 1) % cols
+                if i > 1 and col == 0 then y = y + ICON_S + 4 end
+                Icon(over[i], PADO + col * (ICON_S + 4), ICON_S)
+            end
+            y = y + ICON_S + 4
+            if #over > shown then Row(("...and %d more"):format(#over - shown), "", GREY) end
+        end
+    end
+
+    local function GoodToSell(bank)
+        Head("Good time to sell")
+        local good, seen, anyAvg, anyNow, fresh = {}, {}, false, false, false
+        for _, list in ipairs({ entries, bank }) do
+            for _, e in ipairs(list) do
+                local id = e.info and e.verdict == "A" and not e.info.isBound and e.info.itemID
+                if id and not seen[id] then
+                    seen[id] = true
+                    local a = ns.AveragePrice(id)
+                    if a then
+                        anyAvg = true
+                        if a.pct then anyNow = true end
+                        if a.fresh then fresh = true end
+                        if a.pct and a.pct >= ns.GOOD_PCT then good[#good + 1] = { e = e, pct = a.pct } end
+                    end
+                end
+            end
+        end
+        table.sort(good, function(a, b)
+            if a.pct ~= b.pct then return a.pct > b.pct end
+            return a.e.info.itemID < b.e.info.itemID
+        end)
+        for i = 1, math.min(#good, MAX_GOOD) do
+            local e = good[i].e
+            local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[e.quality or 1]
+            Icon(e, PADO, 20)
+            Row((e.name or "?") .. (e.ghost and " |cff999999(bank)|r" or ""),
+                ("%d%% over average"):format(math.floor(good[i].pct + 0.5)), c and { c.r, c.g, c.b }, GREEN, 26, 20)
+            y = y + 3
+        end
+        if #good > MAX_GOOD then Row(("...and %d more"):format(#good - MAX_GOOD), "", GREY) end
+        if #good == 0 then
+            if next(seen) == nil then Row("Nothing to auction right now.", "", GREY)
+            elseif not anyAvg then Row("Fills in after auction scans on 3 days.", "", GREY)
+            elseif fresh and not anyNow then Row("None of them listed at the last scan.", "", GREY)
+            elseif not anyNow then Row("Scan the auction house for today's prices.", "", GREY)
+            else Row("Nothing well over its average today.", "", GREY) end
+        end
+    end
+
+    function ns.UpdateOverview()
+        if not (ov and ov:IsShown()) then return end
+        usedHeads, usedRows, usedIcons, y = 0, 0, 0, 30
+        ov.who:SetText(UnitName("player") or "")
+        -- your bank as it was saved (at the banker it's saved again at every change)
+        local bank = {}
+        local saved = BagsQoLDB and BagsQoLDB.banks and BagsQoLDB.banks[BankKey()]
+        if saved then FromSaved(bank, saved) end
+        Worth(bank, saved)
+        QuestItems()
+        GoodToSell(bank)
+        for i = usedHeads + 1, #heads do heads[i].text:Hide() heads[i].line:Hide() end
+        for i = usedRows + 1, #rows do rows[i].left:Hide() rows[i].right:Hide() end
+        for i = usedIcons + 1, #icons do icons[i]:Hide() end
+        ov:SetHeight(y + PADO)
+    end
+
+    function ns.ToggleOverview()
+        if not ov then Create() end
+        ov:SetShown(not ov:IsShown())
+        PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB or 841)
+    end
+
+    function ns.ResetOverview()
+        db.overviewPos = nil
+        if ov then Place() end
+    end
 end
 
 -- Light updates that don't need a new scan
@@ -2903,6 +3222,24 @@ local function AddVerdictLines(tooltip)
             lc[1], lc[2], lc[3], 1, 1, 1)
     end
     -- how the price moved between your scans (8, 12 and 24 hours)
+    local average = id and ns.AveragePrice and ns.AveragePrice(id)
+    if average then
+        local txt, pct = ns.Money(average.avg), average.pct
+        if pct then
+            local near = math.floor(math.abs(pct) + 0.5)
+            if near == 0 then
+                txt = txt .. "  (same now)"
+            else
+                txt = txt .. ("  (now %d%% %s)"):format(near, pct > 0 and "higher" or "lower")
+            end
+        end
+        tooltip:AddDoubleLine(("Average price, %d days"):format(average.days), txt, 0.6, 0.8, 1, 1, 1, 1)
+        -- (advice only for what you'd auction)
+        if pct and e.verdict == "A" and not e.info.isBound then
+            if pct >= ns.GOOD_PCT then tooltip:AddLine("Good time to sell.", 0.25, 1, 0.25)
+            elseif pct <= -ns.GOOD_PCT then tooltip:AddLine("Cheaper than usual: wait if you can.", 1, 0.6, 0.3) end
+        end
+    end
     local trend = id and ns.PriceTrend and ns.PriceTrend(id)
     if trend then
         local parts = {}
@@ -2928,7 +3265,7 @@ end
 local function AddHintLine(tooltip)
     local owner = tooltip:GetOwner()
     local e = owner and owner.zEntry
-    if not e or not e.verdict or not AnyShown() then return end
+    if not e or not e.verdict or owner.zNoHint or not AnyShown() then return end
     tooltip:AddLine("Alt+click to change the label.", 0.5, 0.5, 0.5)
     tooltip:Show()
 end
@@ -3287,6 +3624,7 @@ local function BankClosed()
         if bankWin.f.zByBank then bankWin.f:Hide() else Refresh() end
     end
     if f:IsShown() and f.zByBank then CloseAllBags() end
+    ns.UpdateOverview() -- (the bank is from a moment ago now, no longer live)
 end
 
 ---------------------------------------------------------------------------
@@ -3356,6 +3694,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         BankClosed()
     elseif event == "PLAYER_MONEY" then
         if f:IsShown() then UpdateBagFooter() end
+        ns.UpdateOverview()
     elseif event == "LOOT_READY" then
         -- Options: loot everything at once, with or without Shift
         if db and db.fastLoot then
@@ -3487,6 +3826,7 @@ SlashCmdList.BAGSQOL = function(msg)
         db.bankPos, db.bankWidth, db.bankHeight = nil, nil, nil
         PlaceWindow(bagWin, "BOTTOMRIGHT", -60, 110)
         PlaceWindow(bankWin, "TOPLEFT", 40, -110)
+        ns.ResetOverview()
         Layout()
         print("|cffd4a84bBags QoL|r: windows moved back to their place and size.")
     elseif msg == "clear" then
@@ -3507,6 +3847,8 @@ SlashCmdList.BAGSQOL = function(msg)
         end
     elseif msg == "bank" then
         ToggleBank()
+    elseif msg == "overview" then
+        ns.ToggleOverview()
     elseif msg == "bankinfo" then
         -- what this client calls the bank's containers (to check the bank works here)
         local parts = {}
@@ -3519,7 +3861,7 @@ SlashCmdList.BAGSQOL = function(msg)
             table.concat(parts, " "), USES_TABS and "yes" or "no", atBank and "yes" or "no",
             saved and (#(saved.slots or {}) .. " items, " .. Ago(saved.t)) or "none"))
     elseif msg == "help" then
-        print("|cffd4a84bBags QoL|r: /qb opens the bags, /qb bank opens the bank, /qb reset moves the windows back, /qb clear removes the labels you set by hand, /qb perf measures what is slow.")
+        print("|cffd4a84bBags QoL|r: /qb opens the bags, /qb bank opens the bank, /qb overview shows what your things are worth, /qb reset moves the windows back, /qb clear removes the labels you set by hand, /qb perf measures what is slow.")
     else
         if f:IsShown() then CloseAllBags() else OpenAllBags() end -- through the game, so B stays in step
     end

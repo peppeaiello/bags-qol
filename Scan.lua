@@ -116,6 +116,17 @@ end
 
 -- after a scan: compare each followed item's auctions with the previous scan
 local TREND_HOURS = 48 -- price history kept for the trend
+local AVG_DAYS = 14    -- one price a day is kept this long, for the average
+local AVG_MIN_DAYS = 2 -- days with a price, before the latest scan's, needed for an average
+
+-- one more price for a day: w.days[day] = { s = sum, n = how many }
+local function AddDayPrice(w, t, p)
+    if not p then return end
+    local day = math.floor(t / 86400)
+    local d = w.days[day] or { s = 0, n = 0 }
+    d.s, d.n = d.s + p, d.n + 1
+    w.days[day] = d
+end
 
 local function CompareSales(snaps, watch, found)
     local sales, now = SalesBook(), time()
@@ -125,6 +136,14 @@ local function CompareSales(snaps, watch, found)
             -- price history: lowest price and quantity listed at each complete scan
             local f = found and found[id]
             w.hist = w.hist or {}
+            if not w.days then
+                w.days = {}
+                for _, h in ipairs(w.hist) do AddDayPrice(w, h.t, h.p) end -- (from before averages were kept)
+            end
+            AddDayPrice(w, now, f and f.p)
+            for day in pairs(w.days) do
+                if day < math.floor(now / 86400) - AVG_DAYS then w.days[day] = nil end
+            end
             table.insert(w.hist, { t = now, p = f and f.p or nil, n = f and f.n or 0 })
             for i = #w.hist, 1, -1 do
                 if now - w.hist[i].t > TREND_HOURS * 3600 then table.remove(w.hist, i) end
@@ -197,6 +216,25 @@ function ns.SoldOrExpired(itemID)
     end
     return { gone = gone, days = math.max(0, (time() - first) / 86400), scans = #w.log }
 end
+
+-- The average of the lowest price on the days before the latest scan's (every day counts the same):
+-- { avg, days, fresh = the latest scan is less than a day old, pct = how far today's price is from it, nil when the latest scan is over a day old or
+-- found none listed }, or nil when there aren't enough days yet.
+function ns.AveragePrice(itemID)
+    local w = SalesBook()[itemID]
+    local last = w and w.days and w.hist and w.hist[#w.hist]
+    if not last then return nil end
+    local today, sum, n = math.floor(last.t / 86400), 0, 0
+    local oldest = math.floor(time() / 86400) - AVG_DAYS -- (after weeks without scans: no average)
+    for day, d in pairs(w.days) do
+        if day < today and day >= oldest and d.n > 0 then sum, n = sum + d.s / d.n, n + 1 end
+    end
+    if n < AVG_MIN_DAYS or sum <= 0 then return nil end
+    local out = { avg = sum / n, days = n, fresh = time() - last.t <= 86400 }
+    if last.p and out.fresh then out.pct = (last.p - out.avg) / out.avg * 100 end
+    return out
+end
+ns.GOOD_PCT = 15 -- this far over the average: a good time to sell (this far under: better wait)
 
 -- How the price moved: { windows = { {h = 8, pct = 12}, ... }, listedFrom, listedTo, gone24 } or nil.
 -- A window shows only when a scan was made close enough to that many hours before the latest one.
