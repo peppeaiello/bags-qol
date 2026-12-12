@@ -4284,8 +4284,6 @@ SlashCmdList.BAGSQOL = function(msg)
         ns.ToggleOverview()
     elseif msg == "look" then
         ns.ToggleAppearance()
-    elseif msg == "bridge" or msg == "bridge off" then
-        ns.BridgeTest(msg == "bridge off") -- test only, see Scan.lua
     elseif msg == "bankinfo" then
         -- what this client calls the bank's containers (to check the bank works here)
         local parts = {}
