@@ -21,4 +21,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      # Only this version's part of CHANGELOG.md goes on GitHub and CurseForge
+      - name: Release notes of this version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md | sed '/./,$!d' > .release-notes.md
+          if ! grep -q . .release-notes.md; then
+            echo "::error::CHANGELOG.md has no section '## $version'"
+            exit 1
+          fi
       - uses: BigWigsMods/packager@v2

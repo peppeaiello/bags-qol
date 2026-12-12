@@ -7,6 +7,7 @@ ignore:
   - .github
   - .gitignore
 
+# .release-notes.md is made from CHANGELOG.md by .github/workflows/release.yml
 manual-changelog:
-  filename: CHANGELOG.md
+  filename: .release-notes.md
   markup-type: markdown
