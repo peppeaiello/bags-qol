@@ -28,7 +28,8 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - Which quest an item is for comes from **QuestieDB** (installed with Questie), read only if it is there. Without it you still see the quests an item starts and the quests in your log.
 
 ### Selling and the auction house
-- **Built-in auction house scan**: press **Bags QoL: Scan** at the auction house. It reads the whole auction house in a few seconds (the game allows one full scan about every 15 minutes).
+- **One scan for all your characters** of the same server and faction: they share prices and price history.
+- **Built-in auction house scan**: press **Bags QoL: Scan** at the auction house. It reads the whole auction house in about a minute, so keep the window open until it says Done (the game allows one full scan about every 15 minutes).
 - **Auction price** in every item tooltip, each and for the whole stack.
 - **Vendor vs auction vs disenchant** in the tooltip of green and blue gear: what disenchanting gives, what each option pays, and which one **pays most**.
 - **Vendor price of one and of the whole stack**, and a clear note on soulbound items that can't go on the auction house.
@@ -51,7 +52,8 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 
 ### All your characters
 - **See the bags, bank and gold of your other characters** from anywhere: click your name under the title and pick one.
-- Item tooltips show **how many you have** in your bags and bank, on **your other characters**, and in total on your account. Characters with the same name show their realm.
+- **Tarnished Undermine Reals** next to your gold, from level 55 or once you have some.
+- Item tooltips show **how many you have** in your bags and bank, on **your other characters**, and in total on your account. Characters with the same name show their surname.
 
 ### Other
 - **Loot everything at once**, with or without Shift (optional).

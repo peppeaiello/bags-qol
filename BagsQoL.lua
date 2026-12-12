@@ -1311,6 +1311,7 @@ local function SaveBagsCopy(force)
     if #bags == 0 then return end -- (bags not loaded yet)
     me.bagsCopy = { t = time(), bags = bags, slots = slots }
     me.money = GetMoney()
+    me.reals = ns.Reals() or me.reals
 end
 ns.SaveBagsCopy = SaveBagsCopy
 
@@ -1607,6 +1608,7 @@ local function LayoutWindow(w)
     w.hint:SetShown(frameW >= 430 and not w.actionButton:IsShown() and not (w.isBank and bankLive and atBank)
         and not (w.roomButton and w.roomButton:IsShown()) and not (w.buyButton and w.buyButton:IsShown())
         and not (w.backButton and w.backButton:IsShown()))
+    if not w.isBank and ns.UpdateReals then ns.UpdateReals() end
     w.UpdateScroll()
     -- (never on another character's bags: the button disenchants your own items)
     if not w.isBank and ns.PlaceDisenchant then ns.PlaceDisenchant((not viewKey) and dHeader or nil) end
@@ -1919,7 +1921,7 @@ local function OpenCharMenu()
             charMenu.rows[i] = row
         end
         local name = c.name
-        if c.realm and c.realm ~= myRealm then name = name .. " (" .. c.realm .. ")" end
+        if c.realm and c.realm ~= myRealm then name = name .. " " .. c.realm end -- (the surname)
         if c.me then name = name .. " (you)" end
         local cc = c.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.class]
         row.text:SetText(name)
@@ -1959,6 +1961,73 @@ backButton:Hide()
 backButton:SetScript("OnClick", function() if ns.SetView then ns.SetView(nil) end end)
 bagWin.backButton = backButton
 
+-- Tarnished Undermine Reals, next to the gold: the currency of the level 55+ dungeons. Shown once you have some,
+-- or from level 55. How many you can hold comes from the game.
+ns.REAL = 3469
+function ns.Reals() -- how many you have, the most you can hold (nil: no limit known), icon, name; nil if unknown
+    local get = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo
+    local ok, info = pcall(get or error, ns.REAL)
+    if not ok or type(info) ~= "table" then return nil end
+    local n, cap = info.quantity, info.maxQuantity
+    if issecretvalue and (issecretvalue(n) or issecretvalue(cap)) then return nil end
+    if type(n) ~= "number" then return nil end
+    if info.useTotalEarnedForMaxQty then cap = nil end -- (a limit on what you earn, not on what you hold)
+    return n, (type(cap) == "number" and cap > 0) and cap or nil, info.iconFileID, info.name
+end
+
+local reals = CreateFrame("Frame", nil, f)
+bagWin.reals = reals
+reals:SetSize(40, 16)
+reals:SetPoint("LEFT", bagWin.money, "RIGHT", 10, 0)
+reals:EnableMouse(true)
+reals.text = reals:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+reals.text:SetPoint("LEFT")
+reals:Hide()
+reals:SetScript("OnEnter", function(self)
+    local _, _, _, name = ns.Reals()
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(name or "Tarnished Undermine Real", 1, 1, 1)
+    if self.count then
+        GameTooltip:AddDoubleLine(viewKey and ViewName() or "You have",
+            self.cap and ("%d / %d"):format(self.count, self.cap) or tostring(self.count), 1, 0.82, 0, 1, 1, 1)
+        if self.cap and self.count >= self.cap then
+            GameTooltip:AddLine("You can't hold more: spend some first.", 1, 0.6, 0.2, true)
+        end
+    end
+    GameTooltip:AddLine("Most dungeon bosses of level 55 and up drop them, once a day each.", 0.8, 0.8, 0.8, true)
+    GameTooltip:AddLine("Buys level 60 belts, cloaks, rings, trinkets and relics from Pix Xizzix in Booty Bay.", 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+end)
+reals:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+function ns.UpdateReals()
+    local w = bagWin
+    local n, cap, icon = ns.Reals()
+    local show
+    if viewKey then
+        local c = BagsQoLDB and BagsQoLDB.inv and BagsQoLDB.inv[viewKey]
+        n = c and c.reals
+        show = (n or 0) > 0
+    else
+        show = n and (n > 0 or (UnitLevel("player") or 0) >= 55)
+    end
+    if not show then reals:Hide() return end
+    reals.count, reals.cap = n, cap
+    local full = cap and n >= cap
+    reals.text:SetText(("|T%s:14:14:0:0:64:64:5:59:5:59|t %s%d%s"):format(tostring(icon or "Interface\\Icons\\INV_Misc_Coin_16"),
+        full and "|cffff9933" or "", n, full and "|r" or ""))
+    local width = reals.text:GetStringWidth() or 40
+    reals:SetWidth(width)
+    -- the room between the gold and what is on the right: buttons win over the Reals, the Reals over the hint
+    local room = f:GetWidth() - (PAD + 16) - (w.money:GetStringWidth() or 0) - 10 - width - PAD - 6
+    local used = 0
+    for _, b in ipairs({ w.actionButton, buyButton, roomButton, backButton }) do
+        if b:IsShown() then used = used + b:GetWidth() + 4 end
+    end
+    reals:SetShown(used <= room)
+    if reals:IsShown() and w.hint:IsShown() and (w.hint:GetStringWidth() or 0) > room then w.hint:Hide() end
+end
+
 local function UpdateBagFooter()
     local w = bagWin
     w.UpdateViewButton()
@@ -1993,6 +2062,7 @@ local function UpdateBagFooter()
         backButton.tip = "Show your own bags again."
         backButton:Show()
         w.hint:Hide()
+        ns.UpdateReals()
         return
     end
     backButton:Hide()
@@ -2053,6 +2123,7 @@ local function UpdateBagFooter()
         roomButton:Hide()
     end
     w.hint:SetShown(not busy and f:GetWidth() >= 430)
+    ns.UpdateReals()
 end
 
 ---------------------------------------------------------------------------
@@ -3307,7 +3378,7 @@ local function AddOwnedLines(tooltip, data)
     local inv = BagsQoLDB and BagsQoLDB.inv
     if not id or not inv then return end
     local myKey, myRealm = BankKey(), ns.Realm and ns.Realm() or ""
-    -- two characters with the same name (on different realms): show the realm for both
+    -- two characters with the same name: show the surname for both
     local seen, twin = {}, {}
     for key, c in pairs(inv) do
         local nm = c.name or key
@@ -3321,7 +3392,7 @@ local function AddOwnedLines(tooltip, data)
         local bank = (c.bank and c.bank[id]) or 0
         if bags + bank > 0 then
             local name = c.name or key
-            if c.realm and (c.realm ~= myRealm or twin[name]) then name = name .. " (" .. c.realm .. ")" end
+            if c.realm and (c.realm ~= myRealm or twin[name]) then name = name .. " " .. c.realm end
             rows[#rows + 1] = { name = name, n = bags + bank, detail = CountText(bags, bank), class = c.class,
                 me = key == myKey }
             total = total + bags + bank
@@ -3667,7 +3738,7 @@ events:RegisterEvent("QUEST_TURNED_IN")
 -- the bank (some of these don't exist on every client)
 for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
         "PLAYERBANKBAGSLOTS_CHANGED", "PLAYERREAGENTBANKSLOTS_CHANGED", "BANK_TABS_CHANGED",
-        "BANK_TAB_SETTINGS_UPDATED" }) do
+        "BANK_TAB_SETTINGS_UPDATED", "CURRENCY_DISPLAY_UPDATE" }) do
     pcall(events.RegisterEvent, events, ev)
 end
 
@@ -3699,7 +3770,10 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         HideBlizzardBags()
         HideBlizzardBank(not db.blizzBank)
         -- your bags, for your other characters to see (once the game has loaded them)
-        C_Timer.After(5, function() pcall(SaveBagsCopy, true) end)
+        C_Timer.After(5, function()
+            pcall(ns.PriceBook) -- (first: it brings together what older versions saved under other names)
+            pcall(SaveBagsCopy, true)
+        end)
     elseif event == "PLAYER_LOGOUT" then
         pcall(SaveBagsCopy, true)
     elseif event == "BANKFRAME_OPENED" then
@@ -3707,6 +3781,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         BankOpened()
     elseif event == "BANKFRAME_CLOSED" then
         BankClosed()
+    elseif event == "CURRENCY_DISPLAY_UPDATE" then
+        if f:IsShown() then UpdateBagFooter() end
     elseif event == "PLAYER_MONEY" then
         if f:IsShown() then UpdateBagFooter() end
         ns.UpdateOverview()

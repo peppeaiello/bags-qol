@@ -161,27 +161,35 @@ local function ReadSkills()
     return t
 end
 
--- Every character of yours that Bags QoL has seen, with its professions: { ["Name-Realm"] = { name, class, profs } }
+-- Every character of yours that Bags QoL has seen, with its professions: { ["Name-Surname"] = { name, class, profs } }
+-- (realm is the surname on this client: see ns.Realm)
 function ns.SaveMe(skills)
     BagsQoLDB = BagsQoLDB or {}
     BagsQoLDB.chars = BagsQoLDB.chars or {}
     local name, realm = UnitName("player"), ns.Realm()
     if not name or realm == "" then return end
     BagsQoLDB.chars[name .. "-" .. realm] = {
-        name = name, realm = realm, class = select(2, UnitClass("player")),
+        name = name, realm = realm, server = ns.ServerId(), class = select(2, UnitClass("player")),
         faction = UnitFactionGroup("player"), profs = skills, t = time(),
     }
 end
 
--- Your other characters on this realm and faction, and their professions
+-- Your other characters on this server and faction, and their professions
 local function ReadAlts()
     local out = {}
     local chars = BagsQoLDB and BagsQoLDB.chars
     local me, realm, faction = UnitName("player"), ns.Realm(), UnitFactionGroup("player")
     if type(chars) ~= "table" then return out end
-    for _, c in pairs(chars) do
-        if type(c) == "table" and c.name ~= me and c.realm == realm and c.faction == faction and type(c.profs) == "table" then
-            out[#out + 1] = { name = c.name, profs = c.profs }
+    local myKey, server = (me or "") .. "-" .. realm, ns.ServerId()
+    local function Here(c)
+        if c.server then return c.server == server end
+        -- (saved before 1.4.3, without its server)
+        return c.realm and c.realm ~= "" and (c.realm == realm or c.realm == GetRealmName())
+    end
+    for key, c in pairs(chars) do
+        if type(c) == "table" and key ~= myKey and Here(c) and c.faction == faction and type(c.profs) == "table" then
+            -- the surname too when it has your name
+            out[#out + 1] = { name = c.name == me and c.realm and (c.name .. " " .. c.realm) or c.name, profs = c.profs }
         end
     end
     return out
@@ -238,7 +246,7 @@ function ns.BeginScan(force)
     end
 end
 
--- true once Bags QoL has scanned the auction house on this realm and faction
+-- true once Bags QoL has scanned the auction house on this server and faction
 function ns.HasPrices()
     return ctx.book ~= nil and next(ctx.book) ~= nil
 end
@@ -312,7 +320,7 @@ ns.Money = Money
 
 -- The best of vendor / auction / disenchant. Returns verdict, reason, value of the whole stack.
 local function BestPrice(itemID, vendor, count, de, bound)
-    -- no scan yet on this realm: don't guess, keep it
+    -- no scan yet on this server: don't guess, keep it
     if not ns.HasPrices() then
         return "K", 0, "No auction prices yet: open the auction house and press \"Bags QoL: Scan\"."
     end
