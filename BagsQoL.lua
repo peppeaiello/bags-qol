@@ -1961,7 +1961,7 @@ backButton:Hide()
 backButton:SetScript("OnClick", function() if ns.SetView then ns.SetView(nil) end end)
 bagWin.backButton = backButton
 
--- Tarnished Undermine Reals, next to the gold: the currency of the level 55+ dungeons. Shown once you have some,
+-- Tarnished Undermine Reals, bottom right: the currency of the level 55+ dungeons. Shown once you have some,
 -- or from level 55. How many you can hold comes from the game.
 ns.REAL = 3469
 function ns.Reals() -- how many you have, the most you can hold (nil: no limit known), icon, name; nil if unknown
@@ -1978,7 +1978,7 @@ end
 local reals = CreateFrame("Frame", nil, f)
 bagWin.reals = reals
 reals:SetSize(40, 16)
-reals:SetPoint("LEFT", bagWin.money, "RIGHT", 10, 0)
+reals:SetPoint("BOTTOMRIGHT", -PAD, 9)
 reals:EnableMouse(true)
 reals.text = reals:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 reals.text:SetPoint("LEFT")
@@ -2011,6 +2011,8 @@ function ns.UpdateReals()
     else
         show = n and (n > 0 or (UnitLevel("player") or 0) >= 55)
     end
+    w.hint:ClearAllPoints()
+    w.hint:SetPoint("BOTTOMRIGHT", -PAD, 12)
     if not show then reals:Hide() return end
     reals.count, reals.cap = n, cap
     local full = cap and n >= cap
@@ -2018,14 +2020,20 @@ function ns.UpdateReals()
         full and "|cffff9933" or "", n, full and "|r" or ""))
     local width = reals.text:GetStringWidth() or 40
     reals:SetWidth(width)
-    -- the room between the gold and what is on the right: buttons win over the Reals, the Reals over the hint
+    -- in the corner, or left of the buttons when there are some; the hint goes left of the Reals.
+    -- When there isn't room up to the gold: buttons win over the Reals, the Reals over the hint
     local room = f:GetWidth() - (PAD + 16) - (w.money:GetStringWidth() or 0) - 10 - width - PAD - 6
     local used = 0
     for _, b in ipairs({ w.actionButton, buyButton, roomButton, backButton }) do
         if b:IsShown() then used = used + b:GetWidth() + 4 end
     end
     reals:SetShown(used <= room)
-    if reals:IsShown() and w.hint:IsShown() and (w.hint:GetStringWidth() or 0) > room then w.hint:Hide() end
+    if not reals:IsShown() then return end
+    reals:ClearAllPoints()
+    reals:SetPoint("BOTTOMRIGHT", -(PAD + used + (used > 0 and 4 or 0)), 9)
+    w.hint:ClearAllPoints()
+    w.hint:SetPoint("BOTTOMRIGHT", -(PAD + width + 12), 12)
+    if w.hint:IsShown() and (w.hint:GetStringWidth() or 0) + 12 > room then w.hint:Hide() end
 end
 
 local function UpdateBagFooter()
