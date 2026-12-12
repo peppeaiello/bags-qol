@@ -15,7 +15,8 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **Keep** is split into **Gear, Consumables, Materials and Other** (optional).
 - **Search** with a quick **X** to clear it, **sort**, collapsible sections, and special bags (soul bags and others) in their own sections.
 - **New items glow** until you hover them.
-- **Item level on weapons and armor**, a **green arrow** when a piece is better than what you wear, and **BoE** on items that bind on equip and are not bound yet (optional).
+- **Item level on weapons and armor**, and **BoE** on items that bind on equip and are not bound yet (optional).
+- **Upgrade arrows** from **Forever Leveling BiS**, when it is installed and its **Bag upgrades** setting is on: green for an upgrade now, blue for later, gold for level 60. Those items are always kept. Without it there are no arrows.
 - **Make Room**: when your bags are almost full, quest items you no longer need and then the cheapest items in Sell get the numbers **1, 2, 3**, and the **Make room** button destroys number 1 to free a slot. It always asks first, one item per click. The free-slot count turns orange, then red when your bags are full. Set when it starts in the options or with `/qb room <number>`.
 - **Alt+click** an item to set its label by hand.
 

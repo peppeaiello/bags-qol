@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Upgrade arrows now come from Forever Leveling BiS, when it is installed and its Bag upgrades setting is on: it knows the stats your spec needs, while the old arrow only looked at the item level. Green: an upgrade now; blue: once you have the level; gold: good at level 60 (blue and gold are turned on in its settings too). Without it there are no arrows.
+- An item with an upgrade arrow is always kept, also when its item level is lower than what you wear or its quality is poor (a label you set by hand still wins).
+- Fixed: an item that starts a quest already in your log was treated as another character's.
+
 ## 1.4.3
 - New: themes, your own colors and a see-through background (Options, Appearance, or /qb look). Six themes: Classic gold, Shadow purple, Horde red, Alliance blue, Forest green and Minimal dark. One look for all your characters.
 - New: your Tarnished Undermine Reals at the bottom right of the bags, from level 55 or once you have some. The number turns orange when you can't hold more. Works for your other characters too.

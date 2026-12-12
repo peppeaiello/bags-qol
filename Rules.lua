@@ -398,10 +398,35 @@ function ns.SellOptions(link, bound)
 end
 
 ---------------------------------------------------------------------------
+-- Upgrades: Forever Leveling BiS knows your spec and its stats, so its answer is used when it is
+-- installed (optional). Returns "now" (an upgrade), "later" (once you have the
+-- level), "sixty" (good at level 60), or nil: no upgrade, no such addon, its "Bag upgrades" is off,
+-- or not known yet.
+---------------------------------------------------------------------------
+function ns.BisArrow(link)
+    local api = ForeverLevelingBiS_API
+    if type(api) ~= "table" or type(link) ~= "string" then return nil end
+    local ok, arrow
+    if type(api.GetBagArrow) == "function" then
+        ok, arrow = pcall(api.GetBagArrow, link)
+    elseif type(api.IsUpgrade) == "function" then -- (its older versions: only the green one)
+        ok, arrow = pcall(api.IsUpgrade, link)
+        arrow = arrow and "now"
+    end
+    return ok and ns.BIS_REASON[arrow or ""] and arrow or nil
+end
+ns.BIS_REASON = {
+    now = "An upgrade for your spec (Forever Leveling BiS).",
+    later = "An upgrade once you have the level (Forever Leveling BiS).",
+    sixty = "Good for you at level 60 (Forever Leveling BiS).",
+}
+
+---------------------------------------------------------------------------
 -- The verdict of one bag slot
 -- info: C_Container item info; quest: true when the game marks it as a quest item
+-- bis: what ns.BisArrow says about it (nil for another character's items)
 ---------------------------------------------------------------------------
-function ns.Evaluate(info, isQuest, startsQuest, otherChar)
+function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
     local itemID, link, count = info.itemID, info.hyperlink, info.stackCount or 1
     local name, _, quality, itemLevel, minLevel, _, _, _, equipLoc, _, sellPrice, classID, subclassID = GetInfo(link or itemID)
     if not name then return "K", "Loading item data...", 0, true end
@@ -412,6 +437,11 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
     -- startsQuest: the ID of the quest the item starts (the game tells it), or nil
     if startsQuest or isQuest or classID == 12 then
         local advice = ns.QuestAdvice and ns.QuestAdvice(itemID, startsQuest, name, otherChar)
+        -- its quests are over, but it's an upgrade: not one to destroy
+        if bis and ns.BIS_REASON[bis] and advice and type(advice.reason) == "string"
+            and advice.reason:find("^Can destroy") then
+            return "K", ns.BIS_REASON[bis], 0
+        end
         local why = advice and advice.reason
             or (startsQuest and "Starts a quest.")
             or "Quest item: RestedXP and your quests decide when it goes."
@@ -425,6 +455,9 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
     for _, n in ipairs(KEEP_NAMES) do
         if name:find(n, 1, true) then return "K", "Always kept.", 0 end
     end
+
+    -- an upgrade is kept, whatever its quality (no arrow is no reason to sell: it may not be known yet)
+    if bis and ns.BIS_REASON[bis] then return "K", ns.BIS_REASON[bis], 0 end
 
     if quality == 0 then
         -- a grey with an auction price is judged by price (some sell well); otherwise vendor trash
@@ -456,8 +489,7 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
             -- an upgrade only if it's for your level: old gear (more than 10 levels below you) is judged by price
             local ml = minLevel or 0
             if (itemLevel or 0) > worn and ml <= ctx.level + 3 and ml >= ctx.level - 10 then
-                -- (5th value: an upgrade, for the green arrow on the icon)
-                return "K", ("Better than what you wear (item level %d vs %d)."):format(itemLevel, worn), 0, nil, true
+                return "K", ("Higher item level than what you wear (%d vs %d)."):format(itemLevel, worn), 0
             end
         end
         if quality >= 4 then return "K", "Epic: decide yourself.", 0 end

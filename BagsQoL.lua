@@ -650,7 +650,7 @@ local OPTION_LIST = {
     { key = "hideSellLines", invert = true, label = "Vendor, auction and disenchant in tooltips",
       tip = "On green and blue gear: what disenchanting gives, the vendor, auction and disenchant value, and which pays most." },
     { key = "hideOverlays", invert = true, label = "Item level, upgrade arrow and BoE on icons",
-      tip = "On weapons and armor: the item level (bottom left), a green arrow when it's better than what you wear, and BoE when it binds on equip and isn't bound yet." },
+      tip = "On weapons and armor: the item level (bottom left) and BoE when it binds on equip and isn't bound yet. With Forever Leveling BiS installed and its Bag upgrades setting on, also its upgrade arrow: green for an upgrade now, blue for later, gold for level 60 (blue and gold are turned on in its settings too)." },
     { key = "roomAt", cycle = { 3, 5, 8, 0, 1, 2 }, label = "Make Room at %s free slots",
       tip = "When your bags have this many free slots or fewer, quest items whose quests are over for you and then the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Click to change the number; 'off' turns it off." },
     { key = "keepOneGroup", invert = true, label = "Split Keep into groups",
@@ -847,7 +847,7 @@ local function AddBadge(b)
     b.badgeText:SetPoint("CENTER", b.badge, "CENTER", 0, 0)
     b.badgeText:SetDrawLayer("OVERLAY", 7)
 
-    -- gear: item level (bottom left), green upgrade arrow (top right), BoE (top, centre)
+    -- gear: item level (bottom left), upgrade arrow (top right), BoE (bottom right)
     b.ilvlText = b:CreateFontString(nil, "OVERLAY")
     b.ilvlText:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
     b.ilvlText:SetPoint("BOTTOMLEFT", 2, 2)
@@ -866,8 +866,8 @@ local function AddBadge(b)
         b.upArrow:SetAtlas("bags-greenarrow")
     else
         b.upArrow:SetTexture("Interface\\Buttons\\Arrow-Up-Up")
-        b.upArrow:SetVertexColor(0.3, 1, 0.3)
     end
+    b.upArrow:SetDesaturated(true) -- (ShowOverlays gives it its color)
     -- Make Room: 1, 2, 3 on the cheapest items to throw away, on a dark disc with an orange ring
     -- (so it never reads as a stack count)
     local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
@@ -903,6 +903,8 @@ local function AddBadge(b)
 end
 
 local LIQ_COLOR = { fast = { 0.25, 0.95, 0.3 }, slow = { 1, 0.85, 0.2 }, rare = { 1, 0.3, 0.25 } }
+-- the arrow: the colors Forever Leveling BiS uses for its own
+ns.ARROW_COLOR = { now = { 0.2, 1, 0.6 }, later = { 0.4, 0.7, 1 }, sixty = { 1, 0.82, 0 } }
 local LIQ_TEXT = { fast = "fast", slow = "slowly", rare = "hardly ever" }
 ns.LIQ_COLOR, ns.LIQ_TEXT = LIQ_COLOR, LIQ_TEXT
 
@@ -924,6 +926,8 @@ local function ShowOverlays(b, e)
     b.roomRing:SetShown(room ~= nil)
     b.roomDisc:SetShown(room ~= nil)
     local arrow = gear and e.upgrade and not room and true or false
+    local ac = arrow and ns.ARROW_COLOR[e.upgrade]
+    if ac then b.upArrow:SetVertexColor(ac[1], ac[2], ac[3]) end
     b.upArrow:SetShown(arrow)
     local liq = not arrow and e and e.info and e.verdict == "A" and e.liq
     local lc = liq and LIQ_COLOR[liq.level]
@@ -1197,8 +1201,9 @@ local function Judge(e, info, isQuest, questID, otherChar)
     e.quest = (isQuest or questID) and true or nil
     e.questStart = questID
     e.otherChar = otherChar or nil
-    local verdict, reason, value, loading, upgrade = ns.Evaluate(info, e.quest, questID, e.otherChar)
-    e.upgrade = upgrade or nil
+    -- the arrow: "now", "later", "sixty" or nil (for your own things: it compares with your gear)
+    e.upgrade = not otherChar and ns.BisArrow(info.hyperlink) or nil
+    local verdict, reason, value, loading = ns.Evaluate(info, e.quest, questID, e.otherChar, e.upgrade)
     -- (already waiting for it: the same refresh can meet an item more than once)
     if loading and not pending[info.itemID] and (tries[info.itemID] or 0) < MAX_TRIES then
         pending[info.itemID] = true
@@ -1271,7 +1276,8 @@ local function ReadBags(list, bagIDs, bagIsSpecial)
             local e = { bag = bag, slot = slot, special = special, bagName = bagName, family = family }
             local info = SlotInfo(bag, slot)
             if info and info.itemID then
-                Judge(e, info, QuestInfo(bag, slot))
+                local isQuest, questID = QuestInfo(bag, slot) -- (only these two: a third would mean "another character")
+                Judge(e, info, isQuest, questID)
             end
             list[#list + 1] = e
         end
@@ -1375,8 +1381,6 @@ local function FromSaved(list, saved, otherChar) -- otherChar: another character
                 Judge(e, { itemID = s.id, hyperlink = s.link, stackCount = s.count, iconFileID = s.icon,
                     quality = s.q, isBound = s.bound, hasLoot = s.loot, hasNoValue = s.novalue }, s.quest, nil,
                     otherChar)
-                -- another character's items: "better than what you wear" would compare with your gear
-                if viewKey then e.upgrade = nil end
             end
             list[#list + 1] = e
         end
@@ -2768,6 +2772,24 @@ local function QueueRefresh()
     end)
 end
 
+-- Forever Leveling BiS judged its upgrades again (new gear, level, spec or settings): draw the bags
+-- again only when an arrow really changed, because it also tells us after every bag update.
+function ns.WatchBis()
+    local api = ForeverLevelingBiS_API
+    if type(api) ~= "table" or type(api.OnChanged) ~= "function" then return end
+    pcall(api.OnChanged, function()
+        if not AnyShown() then dirty = true return end
+        for _, list in ipairs({ entries, bankWin.f:IsShown() and bankEntries or nil }) do
+            for _, e in ipairs(list) do
+                if e.info and not e.otherChar and ns.BisArrow(e.info.hyperlink) ~= e.upgrade then
+                    QueueRefresh()
+                    return
+                end
+            end
+        end
+    end)
+end
+
 ---------------------------------------------------------------------------
 -- Overview: a window of its own about your character: what your things are worth, your quest items
 -- and what sells over its average price. It only shows: selling and destroying stay in the bags window.
@@ -4110,6 +4132,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         PlaceWindow(bankWin, "TOPLEFT", 40, -110)
         HideBlizzardBags()
         HideBlizzardBank(not db.blizzBank)
+        ns.WatchBis()
         -- your bags, for your other characters to see (once the game has loaded them)
         C_Timer.After(5, function()
             pcall(ns.PriceBook) -- (first: it brings together what older versions saved under other names)
