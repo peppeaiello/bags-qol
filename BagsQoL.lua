@@ -265,6 +265,7 @@ local function NewWindow(kind)
     local function SavePosition()
         local point, _, rel, x, y = f:GetPoint()
         db[w.posKey] = { point, rel, x, y }
+        if ns.PlaceOverview then ns.PlaceOverview() end -- (moved or resized: the Overview may change side)
     end
     w.SavePosition = SavePosition
 
@@ -2579,13 +2580,32 @@ do
     local heads, rows, icons = {}, {}, {}
     local usedHeads, usedRows, usedIcons, y = 0, 0, 0, 0
 
+    -- Always beside the bags window (its place counts also while it's closed), on the side with more room;
+    -- on the other side when the bank window is in the way there and that side is free.
+    local DOCK = 6
     local function Place()
+        if not ov then return end
         ov:ClearAllPoints()
-        local p = db.overviewPos
-        if p then
-            ov:SetPoint(p[1], UIParent, p[2], p[3], p[4])
-        else
+        local left, right, top = f:GetLeft(), f:GetRight(), f:GetTop()
+        if not (left and right and top) then
             ov:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+            return
+        end
+        local roomL, roomR = left, UIParent:GetWidth() - right
+        local bank = bankWin.f
+        local function Free(onLeft)
+            if (onLeft and roomL or roomR) < W + DOCK then return false end
+            if not (bank:IsShown() and bank:GetLeft()) then return true end
+            local x1 = onLeft and left - DOCK - W or right + DOCK
+            return bank:GetRight() <= x1 or bank:GetLeft() >= x1 + W
+                or bank:GetBottom() >= top or bank:GetTop() <= top - ov:GetHeight()
+        end
+        local onLeft = roomL >= roomR
+        if not Free(onLeft) and Free(not onLeft) then onLeft = not onLeft end
+        if onLeft then
+            ov:SetPoint("TOPRIGHT", f, "TOPLEFT", -DOCK, 0)
+        else
+            ov:SetPoint("TOPLEFT", f, "TOPRIGHT", DOCK, 0)
         end
     end
 
@@ -2596,23 +2616,19 @@ do
         ov:SetFrameStrata("HIGH")
         ov:SetToplevel(true)
         ov:SetClampedToScreen(true)
-        ov:SetMovable(true)
         ov:EnableMouse(true)
-        ov:RegisterForDrag("LeftButton")
         ov:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
         ov:SetBackdropColor(0.05, 0.05, 0.07, 0.95)
         ov:SetBackdropBorderColor(0.60, 0.48, 0.25, 0.9)
         tinsert(UISpecialFrames, "BagsQoLOverviewFrame")
-        ov:SetScript("OnDragStart", function(self) self:StartMoving() end)
-        ov:SetScript("OnDragStop", function(self)
-            self:StopMovingOrSizing()
-            -- kept by its top left corner, so it grows downwards when there is more to show
-            local left, top = self:GetLeft(), self:GetTop()
-            if left and top then
-                db.overviewPos = { "TOPLEFT", "BOTTOMLEFT", left, top }
-                Place()
-            end
-        end)
+        -- it follows the bags window (see SavePosition too)
+        for _, w in ipairs({ bagWin, bankWin }) do
+            w.f:HookScript("OnShow", Place)
+        end
+        bankWin.f:HookScript("OnHide", Place)
+        -- opened together with the bags, it closes with them
+        f:HookScript("OnShow", function() if ov:IsShown() then ov.zWithBags = true end end)
+        hooksecurefunc(f, "Hide", function() if ov.zWithBags then ov:Hide() end end)
         local title = ov:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         title:SetPoint("TOPLEFT", PADO, -10)
         title:SetText("Overview")
@@ -2625,7 +2641,9 @@ do
         close:SetScript("OnClick", function() ov:Hide() end)
         ov:SetScript("OnShow", function()
             SetActive(ns.overviewButton, true)
+            ov.zWithBags = f:IsShown()
             if dirty then Refresh(true) else ns.UpdateOverview() end
+            Place()
         end)
         ov:SetScript("OnHide", function() SetActive(ns.overviewButton, false) end)
         ns.overview = ov
@@ -2866,10 +2884,7 @@ do
         PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB or 841)
     end
 
-    function ns.ResetOverview()
-        db.overviewPos = nil
-        if ov then Place() end
-    end
+    ns.PlaceOverview = Place
 end
 
 -- Light updates that don't need a new scan
@@ -3826,8 +3841,8 @@ SlashCmdList.BAGSQOL = function(msg)
         db.bankPos, db.bankWidth, db.bankHeight = nil, nil, nil
         PlaceWindow(bagWin, "BOTTOMRIGHT", -60, 110)
         PlaceWindow(bankWin, "TOPLEFT", 40, -110)
-        ns.ResetOverview()
         Layout()
+        ns.PlaceOverview()
         print("|cffd4a84bBags QoL|r: windows moved back to their place and size.")
     elseif msg == "clear" then
         wipe(db.manual)
