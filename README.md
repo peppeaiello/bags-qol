@@ -52,6 +52,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 
 ### All your characters
 - **See the bags, bank and gold of your other characters** from anywhere: click your name under the title and pick one.
+- **Themes and colors**: six themes, your own background and border colors, and an adjustable background opacity (Options, Appearance, or `/qb look`).
 - **Tarnished Undermine Reals** at the bottom right of the bags, from level 55 or once you have some.
 - Item tooltips show **how many you have** in your bags and bank, on **your other characters**, and in total on your account. Characters with the same name show their surname.
 

@@ -112,21 +112,129 @@ local function SortBank()
 end
 
 ---------------------------------------------------------------------------
+-- The look: themes, your own colours, how see-through the background is. One for all your characters:
+-- BagsQoLDB.look = { theme = key, bg = { r, g, b }, ac = { r, g, b } (your own colours, if any), op = opacity }.
+-- Everything that has a theme colour registers a function with ns.OnLook(fn): it runs now and at every change.
+---------------------------------------------------------------------------
+do
+    -- bg: background, hd: header and buttons, ac: borders and titles
+    ns.THEMES = {
+        { key = "gold", name = "Classic gold", bg = { 0.05, 0.05, 0.07 }, hd = { 0.12, 0.10, 0.08 }, ac = { 0.83, 0.66, 0.34 }, title = { 1, 0.82, 0 } },
+        { key = "shadow", name = "Shadow (purple)", bg = { 0.07, 0.04, 0.10 }, hd = { 0.13, 0.08, 0.18 }, ac = { 0.65, 0.47, 0.91 } },
+        { key = "horde", name = "Horde red", bg = { 0.09, 0.04, 0.04 }, hd = { 0.17, 0.07, 0.06 }, ac = { 0.82, 0.29, 0.24 } },
+        { key = "alliance", name = "Alliance blue", bg = { 0.04, 0.06, 0.13 }, hd = { 0.07, 0.13, 0.24 }, ac = { 0.36, 0.61, 0.90 } },
+        { key = "forest", name = "Forest green", bg = { 0.04, 0.08, 0.05 }, hd = { 0.08, 0.15, 0.10 }, ac = { 0.44, 0.72, 0.42 } },
+        { key = "minimal", name = "Minimal dark", bg = { 0.06, 0.06, 0.06 }, hd = { 0.10, 0.10, 0.10 }, ac = { 0.45, 0.45, 0.45 } },
+    }
+    ns.look = {}
+    local painters = {}
+    function ns.OnLook(fn)
+        painters[#painters + 1] = fn
+        fn(ns.look)
+    end
+
+    local function Times(c, k)
+        return { math.min(0.65, c[1] * k), math.min(0.65, c[2] * k), math.min(0.65, c[3] * k) }
+    end
+    -- text must stay readable: the background is kept dark, the titles bright
+    local function Dark(c)
+        local top = math.max(c[1], c[2], c[3])
+        local light = 0.21 * c[1] + 0.72 * c[2] + 0.07 * c[3] -- (how bright it looks: green much more than blue)
+        local k = math.min(1, top > 0 and 0.35 / top or 1, light > 0 and 0.15 / light or 1)
+        return { c[1] * k, c[2] * k, c[3] * k }
+    end
+    local function Bright(c, least)
+        local top = math.max(c[1], c[2], c[3])
+        if top >= least then return c end
+        local k = (least - top) / (1 - top)
+        return { c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c[3] + (1 - c[3]) * k }
+    end
+    local function Plus(c, n) return { c[1] + n, c[2] + n, c[3] + n } end
+    local function Color(c) -- a saved colour, if it's a good one
+        if type(c) ~= "table" then return nil end
+        for i = 1, 3 do if type(c[i]) ~= "number" then return nil end end
+        return c
+    end
+
+    function ns.ApplyLook()
+        local saved = BagsQoLDB and type(BagsQoLDB.look) == "table" and BagsQoLDB.look or {}
+        local t = ns.THEMES[1]
+        for _, theme in ipairs(ns.THEMES) do if theme.key == saved.theme then t = theme end end
+        local L, bg, ac = ns.look, Color(saved.bg), Color(saved.ac)
+        L.theme, L.ownBg, L.ownAc = t.key, bg and true or false, ac and true or false
+        L.bg = bg and Dark(bg) or t.bg
+        L.hd = bg and Plus(L.bg, 0.04) or t.hd
+        L.ac = ac or t.ac
+        L.title = (not ac and t.title) or Bright(L.ac, 0.75)
+        L.border = Times(L.ac, 0.73)
+        -- what must be seen also with black borders: check marks, the opacity slider, the scroll bar
+        L.mark = Bright(L.ac, 0.45)
+        L.scroll = ac and L.mark or L.border
+        if bg then
+            L.btn, L.hover, L.active = Plus(L.bg, 0.07), Plus(L.bg, 0.12), Plus(L.bg, 0.17)
+        else
+            L.btn, L.hover, L.active = Times(L.hd, 1.25), Times(L.hd, 2.05), Times(L.hd, 2.65)
+        end
+        L.op = math.max(0.2, math.min(1, type(saved.op) == "number" and saved.op or 0.95))
+        for _, fn in ipairs(painters) do fn(L) end
+    end
+
+    -- changes some of it: ns.SetLook({ theme = "horde" }); a theme puts your own colours away
+    function ns.SetLook(change)
+        BagsQoLDB = BagsQoLDB or {}
+        if type(BagsQoLDB.look) ~= "table" then BagsQoLDB.look = {} end
+        local saved = BagsQoLDB.look
+        if change.theme then saved.bg, saved.ac = nil, nil end
+        for k, v in pairs(change) do saved[k] = v end
+        ns.ApplyLook()
+    end
+
+    -- a window's background and border; menus lie over other things, so they never get very see-through
+    function ns.PaintPanel(frame, menu)
+        frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        ns.OnLook(function(L)
+            local lift = menu and 0.02 or 0
+            frame:SetBackdropColor(L.bg[1] + lift, L.bg[2] + lift, L.bg[3] + lift, menu and math.min(1, math.max(0.9, L.op) + 0.03) or L.op)
+            frame:SetBackdropBorderColor(L.border[1], L.border[2], L.border[3], 0.9)
+        end)
+    end
+    -- a texture or a text in one of the look's colours
+    function ns.PaintTexture(tex, which, alpha)
+        ns.OnLook(function(L) tex:SetVertexColor(L[which][1], L[which][2], L[which][3], alpha or 1) end)
+    end
+    function ns.PaintText(text, which)
+        ns.OnLook(function(L) text:SetTextColor(L[which][1], L[which][2], L[which][3]) end)
+    end
+    ns.ApplyLook()
+end
+
+---------------------------------------------------------------------------
 -- Small flat buttons
 ---------------------------------------------------------------------------
+-- a flat button's colours: lit while what it opens is shown, none for menu rows, brighter under the mouse
+function ns.PaintButton(b, hover)
+    local L = ns.look
+    if not b.plain then b:SetBackdropBorderColor(L.border[1], L.border[2], L.border[3], 0.7) end
+    if not hover and b.plain and not b.active then b:SetBackdropColor(0, 0, 0, 0) return end
+    local c = hover and L.hover or b.active and L.active or L.btn
+    b:SetBackdropColor(c[1], c[2], c[3], 0.95)
+end
+
 local function FlatButton(parent, text, width, template)
     local tmpl = BackdropTemplateMixin and "BackdropTemplate"
     if template then tmpl = tmpl and (template .. ", " .. tmpl) or template end
     local b = CreateFrame("Button", nil, parent, tmpl)
     b:SetSize(width, 20)
     b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    b:SetBackdropColor(0.15, 0.13, 0.10, 0.95)
-    b:SetBackdropBorderColor(0.60, 0.48, 0.25, 0.7)
     b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.text:SetPoint("CENTER")
     b.text:SetText(text)
+    ns.OnLook(function(L)
+        ns.PaintButton(b)
+        if b.active and not b.plain then b.text:SetTextColor(L.title[1], L.title[2], L.title[3]) end
+    end)
     b:SetScript("OnEnter", function(self)
-        self:SetBackdropColor(0.25, 0.21, 0.14, 0.95)
+        ns.PaintButton(self, true)
         if self.tipTitle then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:SetText(self.tipTitle, 1, 1, 1)
@@ -139,22 +247,20 @@ local function FlatButton(parent, text, width, template)
         end
     end)
     b:SetScript("OnLeave", function(self)
-        if self.active then self:SetBackdropColor(0.32, 0.26, 0.15, 0.95)
-        elseif self.plain then self:SetBackdropColor(0, 0, 0, 0) -- (menu rows)
-        else self:SetBackdropColor(0.15, 0.13, 0.10, 0.95) end
+        ns.PaintButton(self)
         GameTooltip:Hide()
     end)
     return b
 end
 
--- a toggle button: brighter, with gold text, while what it opens is shown
+-- a toggle button: brighter, with the title's colour, while what it opens is shown
 local function SetActive(b, on)
     b.active = on
+    ns.PaintButton(b)
     if on then
-        b:SetBackdropColor(0.32, 0.26, 0.15, 0.95)
-        b.text:SetTextColor(1, 0.82, 0.25)
+        local c = ns.look.title
+        b.text:SetTextColor(c[1], c[2], c[3])
     else
-        b:SetBackdropColor(0.15, 0.13, 0.10, 0.95)
         b.text:SetTextColor(0.85, 0.85, 0.85)
     end
 end
@@ -223,9 +329,7 @@ local function NewWindow(kind)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
-    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    f:SetBackdropColor(0.05, 0.05, 0.07, 0.95)
-    f:SetBackdropBorderColor(0.60, 0.48, 0.25, 0.9)
+    ns.PaintPanel(f)
     tinsert(UISpecialFrames, name)
 
     -- header band
@@ -234,13 +338,13 @@ local function NewWindow(kind)
     band:SetPoint("TOPRIGHT", -1, -1)
     band:SetHeight(HEADER - 8)
     band:SetTexture("Interface\\Buttons\\WHITE8X8")
-    band:SetVertexColor(0.12, 0.10, 0.08, 0.9)
+    ns.OnLook(function(L) band:SetVertexColor(L.hd[1], L.hd[2], L.hd[3], L.op * 0.95) end)
     local line = f:CreateTexture(nil, "BORDER")
     line:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
     line:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
     line:SetHeight(1)
     line:SetTexture("Interface\\Buttons\\WHITE8X8")
-    line:SetVertexColor(0.60, 0.48, 0.25, 0.6)
+    ns.PaintTexture(line, "border", 0.6)
 
     local icon = f:CreateTexture(nil, "ARTWORK")
     icon:SetSize(34, 34)
@@ -251,6 +355,7 @@ local function NewWindow(kind)
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, -1)
     title:SetText(w.isBank and "Bank" or "Bags QoL")
+    ns.PaintText(title, "title")
 
     w.subtitle = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     w.subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
@@ -266,6 +371,7 @@ local function NewWindow(kind)
         local point, _, rel, x, y = f:GetPoint()
         db[w.posKey] = { point, rel, x, y }
         if ns.PlaceOverview then ns.PlaceOverview() end -- (moved or resized: the Overview may change side)
+        if ns.PlaceAppearance then ns.PlaceAppearance() end
     end
     w.SavePosition = SavePosition
 
@@ -423,7 +529,7 @@ local function NewWindow(kind)
     local thumb = f:CreateTexture(nil, "OVERLAY")
     thumb:SetWidth(4)
     thumb:SetTexture("Interface\\Buttons\\WHITE8X8")
-    thumb:SetVertexColor(0.60, 0.48, 0.25, 0.8)
+    ns.PaintTexture(thumb, "scroll", 0.8)
 
     function w.UpdateScroll()
         local viewH = scroll:GetHeight()
@@ -527,10 +633,9 @@ end
 local options = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
 options:SetFrameLevel(f:GetFrameLevel() + 20)
 options:SetPoint("TOPRIGHT", optionsButton, "BOTTOMRIGHT", 0, -4)
-options:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-options:SetBackdropColor(0.07, 0.07, 0.09, 0.98)
-options:SetBackdropBorderColor(0.60, 0.48, 0.25, 0.9)
+ns.PaintPanel(options, true)
 options:EnableMouse(true)
+options:SetClampedToScreen(true)
 options:Hide()
 
 local OPTION_LIST = {
@@ -584,17 +689,20 @@ for i, opt in ipairs(OPTION_LIST) do
     box:SetSize(12, 12)
     box:SetPoint("LEFT")
     box:SetTexture("Interface\\Buttons\\WHITE8X8")
-    box:SetVertexColor(0.60, 0.48, 0.25, 0.9)
+    ns.OnLook(function(L)
+        local c = L.ownAc and L.mark or L.border
+        box:SetVertexColor(c[1], c[2], c[3], 0.9)
+    end)
     local inner = row:CreateTexture(nil, "ARTWORK", nil, 1)
     inner:SetPoint("TOPLEFT", box, 1, -1)
     inner:SetPoint("BOTTOMRIGHT", box, -1, 1)
     inner:SetTexture("Interface\\Buttons\\WHITE8X8")
-    inner:SetVertexColor(0.07, 0.07, 0.09, 1)
+    ns.PaintTexture(inner, "bg")
     local fill = row:CreateTexture(nil, "ARTWORK", nil, 2)
     fill:SetPoint("TOPLEFT", box, 3, -3)
     fill:SetPoint("BOTTOMRIGHT", box, -3, 3)
     fill:SetTexture("Interface\\Buttons\\WHITE8X8")
-    fill:SetVertexColor(0.85, 0.68, 0.30, 1)
+    ns.PaintTexture(fill, "mark")
     local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("LEFT", box, "RIGHT", 8, 0)
     label:SetText(opt.label)
@@ -625,9 +733,24 @@ for i, opt in ipairs(OPTION_LIST) do
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     switches[#switches + 1] = { key = opt.key, invert = opt.invert, cycle = opt.cycle, text = opt.label, fill = fill, label = label }
 end
-options:SetSize(270, 16 + #OPTION_LIST * 22)
+options:SetSize(270, 16 + #OPTION_LIST * 22 + 28)
+do
+    local b = FlatButton(options, "Appearance: themes, colors, opacity", 250)
+    b:SetPoint("BOTTOMLEFT", 10, 10)
+    b:SetScript("OnClick", function()
+        options:Hide()
+        if ns.ToggleAppearance then ns.ToggleAppearance() end
+    end)
+end
 
 optionsButton:SetScript("OnClick", function()
+    -- below the button, or above it when there isn't room down there
+    options:ClearAllPoints()
+    if (optionsButton:GetBottom() or 1000) - 4 < options:GetHeight() then
+        options:SetPoint("BOTTOMRIGHT", optionsButton, "TOPRIGHT", 0, 4)
+    else
+        options:SetPoint("TOPRIGHT", optionsButton, "BOTTOMRIGHT", 0, -4)
+    end
     options:SetShown(not options:IsShown())
     UpdateSwitches()
 end)
@@ -1889,9 +2012,7 @@ charButton:SetSize(120, 16)
 
 local charMenu = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
 charMenu:SetFrameStrata("DIALOG")
-charMenu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-charMenu:SetBackdropColor(0.07, 0.07, 0.09, 0.97)
-charMenu:SetBackdropBorderColor(0.60, 0.48, 0.25, 0.9)
+ns.PaintPanel(charMenu, true)
 charMenu:SetPoint("TOPLEFT", bagWin.subtitle, "BOTTOMLEFT", -4, -4)
 charMenu:Hide()
 charMenu:EnableMouse(true) -- clicks between the rows don't reach the items underneath
@@ -2432,7 +2553,7 @@ local function NextToDisenchant()
 end
 
 deButton:SetScript("OnEnter", function(self)
-    self:SetBackdropColor(0.25, 0.21, 0.14, 0.95)
+    ns.PaintButton(self, true)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     if self.zBag then
         GameTooltip:SetBagItem(self.zBag, self.zSlot)
@@ -2686,6 +2807,8 @@ do
         else
             ov:SetPoint("TOPLEFT", f, "TOPRIGHT", DOCK, 0)
         end
+        ov.zLeft = onLeft
+        if ns.PlaceAppearance then ns.PlaceAppearance() end
     end
 
     local function Create()
@@ -2696,9 +2819,7 @@ do
         ov:SetToplevel(true)
         ov:SetClampedToScreen(true)
         ov:EnableMouse(true)
-        ov:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        ov:SetBackdropColor(0.05, 0.05, 0.07, 0.95)
-        ov:SetBackdropBorderColor(0.60, 0.48, 0.25, 0.9)
+        ns.PaintPanel(ov)
         tinsert(UISpecialFrames, "BagsQoLOverviewFrame")
         -- it follows the bags window (see SavePosition too)
         for _, w in ipairs({ bagWin, bankWin }) do
@@ -2711,6 +2832,7 @@ do
         local title = ov:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         title:SetPoint("TOPLEFT", PADO, -10)
         title:SetText("Overview")
+        ns.PaintText(title, "title")
         ov.who = ov:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         ov.who:SetPoint("LEFT", title, "RIGHT", 8, -1)
         ov.who:SetTextColor(0.75, 0.75, 0.75)
@@ -2724,7 +2846,10 @@ do
             if dirty then Refresh(true) else ns.UpdateOverview() end
             Place()
         end)
-        ov:SetScript("OnHide", function() SetActive(ns.overviewButton, false) end)
+        ov:SetScript("OnHide", function()
+            SetActive(ns.overviewButton, false)
+            if ns.PlaceAppearance then ns.PlaceAppearance() end
+        end)
         ns.overview = ov
         Place()
     end
@@ -2734,10 +2859,10 @@ do
         local h = heads[usedHeads]
         if not h then
             h = { text = ov:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), line = ov:CreateTexture(nil, "ARTWORK") }
-            h.text:SetTextColor(0.83, 0.66, 0.29)
+            ns.PaintText(h.text, "title")
             h.line:SetHeight(1)
             h.line:SetTexture("Interface\\Buttons\\WHITE8X8")
-            h.line:SetVertexColor(0.60, 0.48, 0.25, 0.6)
+            ns.PaintTexture(h.line, "border", 0.6)
             h.line:SetPoint("LEFT", h.text, "RIGHT", 8, 0)
             h.line:SetPoint("RIGHT", ov, "RIGHT", -PADO, 0)
             heads[usedHeads] = h
@@ -2964,6 +3089,213 @@ do
     end
 
     ns.PlaceOverview = Place
+end
+
+---------------------------------------------------------------------------
+-- Appearance: themes, your own colours and the opacity of the background (Options opens it).
+-- Beside the bags like the Overview, so you see every change right away; it closes with the bags.
+---------------------------------------------------------------------------
+do
+    local W, PADA, ROW_H = 230, 12, 22
+    local ap
+    local rows, swatches = {}, {}
+
+    -- on the side with more room, past the Overview when that is there; the other side when the bank window
+    -- is in the way and that side is free
+    function ns.PlaceAppearance()
+        if not (ap and ap:IsShown()) then return end
+        local left, right, top = f:GetLeft(), f:GetRight(), f:GetTop()
+        ap:ClearAllPoints()
+        if not (left and right and top) then ap:SetPoint("CENTER", UIParent, "CENTER") return end
+        local ov = ns.overview
+        local ovShown = ov and ov:IsShown()
+        local pastL, pastR = ovShown and ov.zLeft, ovShown and not ov.zLeft
+        local x1 = left - (pastL and ov:GetWidth() + 6 or 0) - 6 -- its right edge, on the left side
+        local x2 = right + (pastR and ov:GetWidth() + 6 or 0) + 6 -- its left edge, on the right side
+        local roomL, roomR = x1, UIParent:GetWidth() - x2
+        local bank = bankWin.f
+        local function Free(onLeft)
+            if (onLeft and roomL or roomR) < W then return false end
+            if not (bank:IsShown() and bank:GetLeft()) then return true end
+            local from = onLeft and x1 - W or x2
+            return bank:GetRight() <= from or bank:GetLeft() >= from + W
+                or bank:GetBottom() >= top or bank:GetTop() <= top - ap:GetHeight()
+        end
+        local onLeft = roomL >= roomR
+        if not Free(onLeft) and Free(not onLeft) then onLeft = not onLeft end
+        if onLeft then
+            ap:SetPoint("TOPRIGHT", pastL and ov or f, "TOPLEFT", -6, 0)
+        else
+            ap:SetPoint("TOPLEFT", pastR and ov or f, "TOPRIGHT", 6, 0)
+        end
+    end
+
+    -- the game's colour picker: the windows follow while you choose; Cancel puts back what was there
+    local function Pick(key)
+        local picker = ColorPickerFrame
+        if not (picker and picker.SetupColorPickerAndShow) then return end
+        local saved = BagsQoLDB and BagsQoLDB.look or {}
+        local before = { theme = saved.theme, bg = saved.bg, ac = saved.ac, op = saved.op }
+        local c = ns.look[key]
+        local changed = false
+        picker:SetupColorPickerAndShow({
+            r = c[1], g = c[2], b = c[3], hasOpacity = false,
+            swatchFunc = function()
+                local r, g, b = picker:GetColorRGB()
+                -- (it's called once when it opens, with the colour it was given)
+                if not changed and math.abs(r - c[1]) + math.abs(g - c[2]) + math.abs(b - c[3]) < 0.015 then return end
+                changed = true
+                ns.SetLook({ [key] = { r, g, b } })
+            end,
+            cancelFunc = function()
+                if not changed then return end
+                BagsQoLDB.look = before
+                ns.ApplyLook()
+            end,
+        })
+    end
+
+    local function Head(text, y)
+        local h = ap:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        h:SetPoint("TOPLEFT", PADA, -y)
+        h:SetText(text)
+        ns.PaintText(h, "title")
+        return h
+    end
+
+    -- a small square: the background inside, the border colour around
+    local function Square(parent)
+        local edge = parent:CreateTexture(nil, "ARTWORK")
+        edge:SetSize(26, 14)
+        edge:SetTexture("Interface\\Buttons\\WHITE8X8")
+        local inner = parent:CreateTexture(nil, "ARTWORK", nil, 1)
+        inner:SetPoint("TOPLEFT", edge, 2, -2)
+        inner:SetPoint("BOTTOMRIGHT", edge, -2, 2)
+        inner:SetTexture("Interface\\Buttons\\WHITE8X8")
+        return edge, inner
+    end
+
+    local function Create()
+        ap = CreateFrame("Frame", "BagsQoLAppearanceFrame", f, BackdropTemplateMixin and "BackdropTemplate")
+        ap:Hide()
+        ap:SetFrameLevel(f:GetFrameLevel() + 30)
+        ap:SetClampedToScreen(true)
+        ap:EnableMouse(true)
+        ns.PaintPanel(ap)
+        tinsert(UISpecialFrames, "BagsQoLAppearanceFrame")
+        local title = ap:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        title:SetPoint("TOPLEFT", PADA, -10)
+        title:SetText("Appearance")
+        ns.PaintText(title, "title")
+        local close = CreateFrame("Button", nil, ap, "UIPanelCloseButton")
+        close:SetSize(24, 24)
+        close:SetPoint("TOPRIGHT", -4, -5)
+        close:SetScript("OnClick", function() ap:Hide() end)
+
+        local y = 38
+        Head("Theme", y)
+        y = y + 16
+        for i, t in ipairs(ns.THEMES) do
+            local row = FlatButton(ap, t.name, W - PADA * 2)
+            row.plain = true
+            row:SetBackdropBorderColor(0, 0, 0, 0)
+            row:SetHeight(ROW_H)
+            row:SetPoint("TOPLEFT", PADA, -y)
+            row.text:ClearAllPoints()
+            row.text:SetPoint("LEFT", 40, 0)
+            local edge, inner = Square(row)
+            edge:SetPoint("LEFT", 6, 0)
+            edge:SetVertexColor(t.ac[1], t.ac[2], t.ac[3])
+            inner:SetVertexColor(t.bg[1], t.bg[2], t.bg[3])
+            row:SetScript("OnClick", function()
+                ns.SetLook({ theme = t.key })
+                PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
+            end)
+            rows[i] = row
+            y = y + ROW_H
+        end
+
+        y = y + 10
+        Head("Your own colors", y)
+        y = y + 16
+        for _, o in ipairs({
+            { "bg", "Background", "Choose the background color. Bright colors are darkened, so the text stays readable. Press Okay to keep it: a click outside the color window undoes it." },
+            { "ac", "Borders and titles", "Choose the color of borders and titles. Section colors stay the same. Press Okay to keep it: a click outside the color window undoes it." },
+        }) do
+            local row = FlatButton(ap, o[2], W - PADA * 2)
+            row.plain = true
+            row:SetBackdropBorderColor(0, 0, 0, 0)
+            row:SetHeight(ROW_H)
+            row:SetPoint("TOPLEFT", PADA, -y)
+            row.text:ClearAllPoints()
+            row.text:SetPoint("LEFT", 6, 0)
+            ns.PaintButton(row)
+            row.tip = o[3]
+            local edge, inner = Square(row)
+            edge:SetPoint("RIGHT", -6, 0)
+            edge:SetVertexColor(0.6, 0.6, 0.6)
+            swatches[o[1]] = inner
+            row:SetScript("OnClick", function() Pick(o[1]) end)
+            y = y + ROW_H
+        end
+
+        y = y + 10
+        Head("Background opacity", y)
+        local value = ap:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        value:SetPoint("TOPRIGHT", -PADA, -y)
+        y = y + 18
+        local slider = CreateFrame("Slider", nil, ap)
+        slider:SetOrientation("HORIZONTAL")
+        slider:SetSize(W - PADA * 2, 16)
+        slider:SetPoint("TOPLEFT", PADA, -y)
+        local track = slider:CreateTexture(nil, "BACKGROUND")
+        track:SetPoint("LEFT")
+        track:SetPoint("RIGHT")
+        track:SetHeight(4)
+        track:SetTexture("Interface\\Buttons\\WHITE8X8")
+        track:SetVertexColor(1, 1, 1, 0.15)
+        local thumb = slider:CreateTexture(nil, "OVERLAY")
+        thumb:SetSize(8, 16)
+        thumb:SetTexture("Interface\\Buttons\\WHITE8X8")
+        ns.PaintTexture(thumb, "mark")
+        slider:SetThumbTexture(thumb)
+        slider:SetMinMaxValues(20, 100)
+        slider:SetValueStep(5)
+        slider:SetObeyStepOnDrag(true)
+        slider:SetValue(math.floor(ns.look.op * 100 + 0.5))
+        slider:SetScript("OnValueChanged", function(_, v)
+            v = math.floor(v / 5 + 0.5) * 5
+            if v ~= math.floor(ns.look.op * 100 + 0.5) then ns.SetLook({ op = v / 100 }) end
+        end)
+        y = y + 24
+        local reset = FlatButton(ap, "Reset", W - PADA * 2)
+        reset:SetPoint("TOPLEFT", PADA, -y)
+        reset.tip = "Back to Classic gold at 95%."
+        reset:SetScript("OnClick", function() ns.SetLook({ theme = "gold", op = 0.95 }) end)
+        y = y + 20
+        ap:SetSize(W, y + PADA)
+
+        -- what is chosen now
+        ns.OnLook(function(L)
+            for i, t in ipairs(ns.THEMES) do
+                SetActive(rows[i], t.key == L.theme and not L.ownBg and not L.ownAc)
+            end
+            for key, tex in pairs(swatches) do tex:SetVertexColor(L[key][1], L[key][2], L[key][3]) end
+            local op = math.floor(L.op * 100 + 0.5)
+            value:SetText(op .. "%")
+            if math.floor(slider:GetValue() + 0.5) ~= op then slider:SetValue(op) end
+        end)
+        ap:SetScript("OnShow", ns.PlaceAppearance)
+        f:HookScript("OnHide", function() ap:Hide() end)
+        bankWin.f:HookScript("OnShow", ns.PlaceAppearance)
+        bankWin.f:HookScript("OnHide", ns.PlaceAppearance)
+    end
+
+    function ns.ToggleAppearance()
+        if not ap then Create() end
+        if not f:IsShown() then OpenAllBags() end
+        ap:SetShown(not ap:IsShown())
+    end
 end
 
 -- Light updates that don't need a new scan
@@ -3769,6 +4101,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
             db.view = db.view or "sections"
             db.collapsed = db.collapsed or {}
             db.newItems = db.newItems or {}
+            ns.ApplyLook()
         end
     elseif event == "PLAYER_LOGIN" then
         f:SetScale(1)
@@ -3927,6 +4260,7 @@ SlashCmdList.BAGSQOL = function(msg)
         PlaceWindow(bankWin, "TOPLEFT", 40, -110)
         Layout()
         ns.PlaceOverview()
+        ns.PlaceAppearance()
         print("|cffd4a84bBags QoL|r: windows moved back to their place and size.")
     elseif msg == "clear" then
         wipe(db.manual)
@@ -3948,6 +4282,8 @@ SlashCmdList.BAGSQOL = function(msg)
         ToggleBank()
     elseif msg == "overview" then
         ns.ToggleOverview()
+    elseif msg == "look" then
+        ns.ToggleAppearance()
     elseif msg == "bankinfo" then
         -- what this client calls the bank's containers (to check the bank works here)
         local parts = {}
@@ -3960,7 +4296,7 @@ SlashCmdList.BAGSQOL = function(msg)
             table.concat(parts, " "), USES_TABS and "yes" or "no", atBank and "yes" or "no",
             saved and (#(saved.slots or {}) .. " items, " .. Ago(saved.t)) or "none"))
     elseif msg == "help" then
-        print("|cffd4a84bBags QoL|r: /qb opens the bags, /qb bank opens the bank, /qb overview shows what your things are worth, /qb reset moves the windows back, /qb clear removes the labels you set by hand, /qb perf measures what is slow.")
+        print("|cffd4a84bBags QoL|r: /qb opens the bags, /qb bank opens the bank, /qb overview shows what your things are worth, /qb look changes theme, colors and opacity, /qb reset moves the windows back, /qb clear removes the labels you set by hand, /qb perf measures what is slow.")
     else
         if f:IsShown() then CloseAllBags() else OpenAllBags() end -- through the game, so B stays in step
     end

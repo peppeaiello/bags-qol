@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.4.3 (not released yet)
+- New: themes, your own colors and a see-through background (Options, Appearance, or /qb look). Six themes: Classic gold, Shadow purple, Horde red, Alliance blue, Forest green and Minimal dark. One look for all your characters.
 - New: your Tarnished Undermine Reals at the bottom right of the bags, from level 55 or once you have some. The number turns orange when you can't hold more. Works for your other characters too.
 - Fixed: the auction house scan stopped after 30 seconds, while auctions were still arriving. Some prices were missing or too high, and the price history (trend, sold or expired, the selling dot) was never saved. It now waits until the whole list is there.
 - Your characters on the same server and faction now share auction prices and price history: one scan is enough for all of them. (Bags QoL took a character's surname for its realm.) Prices already saved are joined when each character logs in.
