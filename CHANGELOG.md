@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 - New: the keyring has its own section in the bags window, with your keys and a slot to drop another one on. The game's keyring button opens it. Keys are always kept and never offered to sell or destroy. Your other characters' keys are shown too.
 - New: the backpack button of the game's bag bar shows your free slots out of all of them (for example 5/89), orange at the Make Room limit and red when your bags are full. Options can turn it off.
 - Upgrade arrows now come from Forever Leveling BiS, when it is installed and its Bag upgrades setting is on: it knows the stats your spec needs, while the old arrow only looked at the item level. Green: an upgrade now; blue: once you have the level; gold: good at level 60 (blue and gold are turned on in its settings too). Without it there are no arrows.
