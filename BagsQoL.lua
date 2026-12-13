@@ -3890,8 +3890,8 @@ local function AddVerdictLines(tooltip)
         local n = e.info.stackCount or 1
         local txt = ns.Money(price.p) .. " each"
         if n > 1 then txt = txt .. "  (" .. ns.Money(price.p * n) .. ")" end
-        if price.t then txt = txt .. "  |cff999999" .. Ago(price.t) .. "|r" end -- (when your scans last found it)
-        tooltip:AddDoubleLine("Auction price", txt, 0.6, 0.8, 1, 1, 1, 1)
+        local when = price.t and (" |cff999999" .. Ago(price.t) .. "|r") or "" -- (when your scans last found it)
+        tooltip:AddDoubleLine("Auction price" .. when, txt, 0.6, 0.8, 1, 1, 1, 1)
     end
     if price and price.n then
         if book.at and price.t and price.t < book.at then
