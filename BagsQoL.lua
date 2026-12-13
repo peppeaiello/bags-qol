@@ -377,8 +377,7 @@ local function NewWindow(kind)
     local function SavePosition()
         local point, _, rel, x, y = f:GetPoint()
         db[w.posKey] = { point, rel, x, y }
-        if ns.PlaceOverview then ns.PlaceOverview() end -- (moved or resized: the Overview may change side)
-        if ns.PlaceAppearance then ns.PlaceAppearance() end
+        if ns.PlacePanels then ns.PlacePanels() end -- (moved or resized: the panel beside it may change side)
     end
     w.SavePosition = SavePosition
 
@@ -637,35 +636,93 @@ do -- (the Overview window itself is further down)
     ns.overviewButton = b
 end
 
+---------------------------------------------------------------------------
+-- The panels beside the bags window: Overview, Options and Appearance, one at a time.
+-- On the side with more room; on the other side when the bank window is in the way there and
+-- that side is free. Their place counts also while the bags are closed.
+---------------------------------------------------------------------------
+do
+    local DOCK = 6
+    local panels = {}
+
+    local function Place(p)
+        p:ClearAllPoints()
+        local left, right, top = f:GetLeft(), f:GetRight(), f:GetTop()
+        if not (left and right and top) then
+            p:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+            return
+        end
+        local W = p:GetWidth()
+        local roomL, roomR = left, UIParent:GetWidth() - right
+        local bank = bankWin.f
+        local function Free(onLeft)
+            if (onLeft and roomL or roomR) < W + DOCK then return false end
+            if not (bank:IsShown() and bank:GetLeft()) then return true end
+            local x1 = onLeft and left - DOCK - W or right + DOCK
+            return bank:GetRight() <= x1 or bank:GetLeft() >= x1 + W
+                or bank:GetBottom() >= top or bank:GetTop() <= top - p:GetHeight()
+        end
+        local onLeft = roomL >= roomR
+        if not Free(onLeft) and Free(not onLeft) then onLeft = not onLeft end
+        if onLeft then
+            p:SetPoint("TOPRIGHT", f, "TOPLEFT", -DOCK, 0)
+        else
+            p:SetPoint("TOPLEFT", f, "TOPRIGHT", DOCK, 0)
+        end
+    end
+
+    function ns.PlacePanels()
+        for _, p in ipairs(panels) do
+            if p:IsShown() then Place(p) end
+        end
+    end
+
+    -- call it from the panel's OnShow: closes the other ones and puts it in its place
+    function ns.PanelShown(p)
+        for _, other in ipairs(panels) do
+            if other ~= p and other:IsShown() then other:Hide() end
+        end
+        Place(p)
+    end
+
+    function ns.AddPanel(p) panels[#panels + 1] = p end
+
+    -- (when a window opens, its own OnShow further down calls PlacePanels)
+    bankWin.f:HookScript("OnHide", ns.PlacePanels)
+end
+
 local options = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
-options:SetFrameLevel(f:GetFrameLevel() + 20)
-options:SetPoint("TOPRIGHT", optionsButton, "BOTTOMRIGHT", 0, -4)
-ns.PaintPanel(options, true)
+options:Hide()
+options:SetFrameLevel(f:GetFrameLevel() + 30)
+ns.PaintPanel(options)
 options:EnableMouse(true)
 options:SetClampedToScreen(true)
-options:Hide()
+ns.AddPanel(options)
 
 local OPTION_LIST = {
-    { key = "autoSellGrey", label = "Auto-sell grey items at merchants",
+    { head = "Selling and looting" },
+    { key = "autoSellGrey", label = "Auto-sell grey items",
       tip = "When you open a merchant, grey (poor quality) items are sold for you." },
-    { key = "fastLoot", label = "Loot everything at once (Shift or not)",
-      tip = "When a loot window opens, everything is picked up right away, whether you hold Shift or not. Items that ask for confirmation (bind on pickup) still ask. Locked items (group loot rolls) are left alone." },
     { key = "autoSellAll", label = "Auto-sell everything in Sell",
       tip = "When you open a merchant, every item in the Sell section is sold for you. Blue and better items are never sold unless you marked them Sell yourself." },
-    { key = "hideCounts", invert = true, label = "Item counts of all your characters",
-      tip = "Item tooltips show how many you have in your bags and bank, and on your other characters. A character is counted after it opens its bags (and its bank) once with Bags QoL." },
-    { key = "hideSellLines", invert = true, label = "Vendor, auction and disenchant in tooltips",
-      tip = "On green and blue gear: what disenchanting gives, the vendor, auction and disenchant value, and which pays most." },
-    { key = "hideOverlays", invert = true, label = "Item level, upgrade arrow and BoE on icons",
-      tip = "On weapons and armor: the item level (bottom left) and BoE when it binds on equip and isn't bound yet. With Forever Leveling BiS installed and its Bag upgrades setting on, also its upgrade arrow: green for an upgrade now, blue for later, gold for level 60 (blue and gold are turned on in its settings too)." },
-    { key = "hideBarCount", invert = true, label = "Free slots on the bag bar",
-      tip = "The backpack button of the game's bag bar shows your free slots out of all of them, for example 5/89 (special bags and the keyring don't count). Orange at the Make Room limit, red when your bags are full. It replaces the game's own number there." },
-    { key = "roomAt", cycle = { 3, 5, 8, 0, 1, 2 }, label = "Make Room at %s free slots",
-      tip = "When your bags have this many free slots or fewer, quest items whose quests are over for you and then the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Click to change the number; 'off' turns it off." },
+    { key = "fastLoot", label = "Loot everything at once",
+      tip = "When a loot window opens, everything is picked up right away, whether you hold Shift or not. Items that ask for confirmation (bind on pickup) still ask. Locked items (group loot rolls) are left alone." },
+    { head = "Bags and bank" },
     { key = "keepOneGroup", invert = true, label = "Split Keep into groups",
       tip = "Keep is shown as Gear, Consumables, Materials and Other, each with its own +/-. Turn it off for one Keep section." },
+    { key = "roomAt", cycle = { 3, 5, 8, 0, 1, 2 }, label = "Make Room at",
+      tip = "When your bags have this many free slots or fewer, quest items whose quests are over for you and then the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Click to change the number; 'off' turns it off." },
+    { key = "hideBarCount", invert = true, label = "Free slots on the bag bar",
+      tip = "The backpack button of the game's bag bar shows your free slots out of all of them, for example 5/89 (special bags and the keyring don't count). Orange at the Make Room limit, red when your bags are full. It replaces the game's own number there." },
     { key = "blizzBank", invert = true, label = "Use Bags QoL for the bank",
       tip = "At the banker, your bank opens in the Bags QoL bank window. Turn it off to use the game's bank window (for example to change the settings of your bank tabs)." },
+    { head = "Icons and tooltips" },
+    { key = "hideOverlays", invert = true, label = "Item level, upgrade arrow and BoE",
+      tip = "On weapons and armor: the item level (bottom left) and BoE when it binds on equip and isn't bound yet. With Forever Leveling BiS installed and its Bag upgrades setting on, also its upgrade arrow: green for an upgrade now, blue for later, gold for level 60 (blue and gold are turned on in its settings too)." },
+    { key = "hideSellLines", invert = true, label = "Vendor, auction and disenchant",
+      tip = "On green and blue gear: what disenchanting gives, the vendor, auction and disenchant value, and which pays most." },
+    { key = "hideCounts", invert = true, label = "Item counts of all your characters",
+      tip = "Item tooltips show how many you have in your bags and bank, and on your other characters. A character is counted after it opens its bags (and its bank) once with Bags QoL." },
 }
 
 -- Make Room: free slots at which it starts (0 = off); 3 until you change it
@@ -682,17 +739,48 @@ local function UpdateSwitches()
         if sw.cycle then
             local n = RoomAt()
             on = n > 0
-            sw.label:SetText(sw.text:format(n > 0 and tostring(n) or "off"))
+            sw.value:SetText(n == 0 and "off" or n == 1 and "1 free slot" or n .. " free slots")
         end
         sw.fill:SetShown(on)
         sw.label:SetTextColor(on and 1 or 0.75, on and 1 or 0.75, on and 1 or 0.75)
     end
 end
 
-for i, opt in ipairs(OPTION_LIST) do
+do -- (the panel itself)
+local W, PADO = 270, 12
+local title = options:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+title:SetPoint("TOPLEFT", PADO, -10)
+title:SetText("Options")
+ns.PaintText(title, "title")
+local close = CreateFrame("Button", nil, options, "UIPanelCloseButton")
+close:SetSize(24, 24)
+close:SetPoint("TOPRIGHT", -4, -5)
+close:SetScript("OnClick", function() options:Hide() end)
+
+local y = 36
+local function Head(text)
+    y = y + 4
+    local h = options:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    h:SetPoint("TOPLEFT", PADO, -y)
+    h:SetText(text)
+    ns.PaintText(h, "title")
+    local rule = options:CreateTexture(nil, "ARTWORK")
+    rule:SetPoint("TOPLEFT", PADO, -y - 15)
+    rule:SetSize(W - PADO * 2, 1)
+    rule:SetTexture("Interface\\Buttons\\WHITE8X8")
+    ns.PaintTexture(rule, "border", 0.5)
+    y = y + 20
+end
+
+local function Switch(opt)
     local row = CreateFrame("Button", nil, options)
-    row:SetSize(250, 20)
-    row:SetPoint("TOPLEFT", 10, -8 - (i - 1) * 22)
+    row:SetSize(W - PADO * 2, 20)
+    row:SetPoint("TOPLEFT", PADO, -y)
+    y = y + 22
+    local light = row:CreateTexture(nil, "HIGHLIGHT")
+    light:SetPoint("TOPLEFT", -4, 0)
+    light:SetPoint("BOTTOMRIGHT", 4, 0)
+    light:SetColorTexture(1, 1, 1, 0.06)
     -- a minimal switch: a thin square, filled when on
     local box = row:CreateTexture(nil, "ARTWORK")
     box:SetSize(12, 12)
@@ -715,6 +803,12 @@ for i, opt in ipairs(OPTION_LIST) do
     local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("LEFT", box, "RIGHT", 8, 0)
     label:SetText(opt.label)
+    local value -- what a click changes, when it isn't just on or off
+    if opt.cycle then
+        value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        value:SetPoint("RIGHT")
+        ns.PaintText(value, "title")
+    end
     row:SetScript("OnClick", function()
         if opt.cycle then
             -- the next value in the list
@@ -736,35 +830,34 @@ for i, opt in ipairs(OPTION_LIST) do
     end)
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(label:GetText() or opt.label, 1, 1, 1)
+        GameTooltip:SetText(opt.label .. (value and " " .. (value:GetText() or "") or ""), 1, 1, 1)
         GameTooltip:AddLine(opt.tip, 0.8, 0.8, 0.8, true)
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    switches[#switches + 1] = { key = opt.key, invert = opt.invert, cycle = opt.cycle, text = opt.label, fill = fill, label = label }
-end
-options:SetSize(270, 16 + #OPTION_LIST * 22 + 28)
-do
-    local b = FlatButton(options, "Appearance: themes, colors, opacity", 250)
-    b:SetPoint("BOTTOMLEFT", 10, 10)
-    b:SetScript("OnClick", function()
-        options:Hide()
-        if ns.ToggleAppearance then ns.ToggleAppearance() end
-    end)
+    switches[#switches + 1] = { key = opt.key, invert = opt.invert, cycle = opt.cycle, fill = fill, label = label, value = value }
 end
 
-optionsButton:SetScript("OnClick", function()
-    -- below the button, or above it when there isn't room down there
-    options:ClearAllPoints()
-    if (optionsButton:GetBottom() or 1000) - 4 < options:GetHeight() then
-        options:SetPoint("BOTTOMRIGHT", optionsButton, "TOPRIGHT", 0, 4)
-    else
-        options:SetPoint("TOPRIGHT", optionsButton, "BOTTOMRIGHT", 0, -4)
-    end
-    options:SetShown(not options:IsShown())
+for _, opt in ipairs(OPTION_LIST) do
+    if opt.head then Head(opt.head) else Switch(opt) end
+end
+
+y = y + 8
+local looks = FlatButton(options, "Appearance: themes, colors, opacity", W - PADO * 2)
+looks:SetPoint("TOPLEFT", PADO, -y)
+looks:SetScript("OnClick", function() ns.ToggleAppearance() end)
+options:SetSize(W, y + 20 + PADO)
+
+options:SetScript("OnShow", function()
     UpdateSwitches()
+    SetActive(optionsButton, true)
+    ns.PanelShown(options)
 end)
+options:SetScript("OnHide", function() SetActive(optionsButton, false) end)
+function ns.ToggleOptions() options:SetShown(not options:IsShown()) end
+optionsButton:SetScript("OnClick", ns.ToggleOptions)
 f:HookScript("OnHide", function() options:Hide() end)
+end
 
 ---------------------------------------------------------------------------
 -- Section headers (each window has its own)
@@ -1242,11 +1335,13 @@ local function Judge(e, info, isQuest, questID, otherChar)
     local GetInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     e.classID = GetInstant and select(6, GetInstant(info.itemID))
     -- weapons and armor: item level and "bind on equip, not bound yet", for the icon
-    e.ilvl, e.boe = nil, nil
+    e.ilvl, e.boe, e.notWorn = nil, nil, nil
     if e.classID == 2 or e.classID == 4 then
         local link = info.hyperlink or info.itemID
         local _, _, _, baseLevel, _, _, _, _, equipLoc, _, _, _, _, bindType = ns.GetInfo(link)
-        if equipLoc ~= "INVTYPE_BODY" and equipLoc ~= "INVTYPE_TABARD" and equipLoc ~= "" and equipLoc ~= nil then
+        -- (the game also files some things you use, not wear, under weapons and armor: a Spellstone)
+        e.notWorn = equipLoc == "" or equipLoc == "INVTYPE_NON_EQUIP_IGNORE" or equipLoc == "INVTYPE_NON_EQUIP" or nil
+        if equipLoc and not e.notWorn and equipLoc ~= "INVTYPE_BODY" and equipLoc ~= "INVTYPE_TABARD" then
             local lvl
             if C_Item and C_Item.GetDetailedItemLevelInfo then
                 local ok, v = pcall(C_Item.GetDetailedItemLevelInfo, link)
@@ -1269,6 +1364,7 @@ local KEEP_GROUPS = {
 }
 local function KeepGroup(e)
     local c = e.classID
+    if e.notWorn then return "cons" end          -- a Spellstone: you use it
     if c == 2 or c == 4 then return "gear" end   -- weapons, armor
     if c == 0 then return "cons" end              -- consumables
     if c == 7 or c == 5 then return "mats" end    -- trade goods, reagents
@@ -1846,7 +1942,7 @@ do
         local _, _, quality, _, _, _, _, _, equipLoc, _, price, classID, _, bindType = ns.GetInfo(info.hyperlink or info.itemID)
         if label == "D" then
             quality, classID = quality or info.quality or 1, classID or e.classID
-            if (classID ~= 2 and classID ~= 4) or quality < 2 or quality > 4
+            if (classID ~= 2 and classID ~= 4) or e.notWorn or quality < 2 or quality > 4
                 or equipLoc == "INVTYPE_BODY" or equipLoc == "INVTYPE_TABARD" then
                 return "can't be disenchanted"
             end
@@ -3050,37 +3146,6 @@ do
     local heads, rows, icons = {}, {}, {}
     local usedHeads, usedRows, usedIcons, y = 0, 0, 0, 0
 
-    -- Always beside the bags window (its place counts also while it's closed), on the side with more room;
-    -- on the other side when the bank window is in the way there and that side is free.
-    local DOCK = 6
-    local function Place()
-        if not ov then return end
-        ov:ClearAllPoints()
-        local left, right, top = f:GetLeft(), f:GetRight(), f:GetTop()
-        if not (left and right and top) then
-            ov:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
-            return
-        end
-        local roomL, roomR = left, UIParent:GetWidth() - right
-        local bank = bankWin.f
-        local function Free(onLeft)
-            if (onLeft and roomL or roomR) < W + DOCK then return false end
-            if not (bank:IsShown() and bank:GetLeft()) then return true end
-            local x1 = onLeft and left - DOCK - W or right + DOCK
-            return bank:GetRight() <= x1 or bank:GetLeft() >= x1 + W
-                or bank:GetBottom() >= top or bank:GetTop() <= top - ov:GetHeight()
-        end
-        local onLeft = roomL >= roomR
-        if not Free(onLeft) and Free(not onLeft) then onLeft = not onLeft end
-        if onLeft then
-            ov:SetPoint("TOPRIGHT", f, "TOPLEFT", -DOCK, 0)
-        else
-            ov:SetPoint("TOPLEFT", f, "TOPRIGHT", DOCK, 0)
-        end
-        ov.zLeft = onLeft
-        if ns.PlaceAppearance then ns.PlaceAppearance() end
-    end
-
     local function Create()
         ov = CreateFrame("Frame", "BagsQoLOverviewFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
         ov:Hide()
@@ -3091,11 +3156,7 @@ do
         ov:EnableMouse(true)
         ns.PaintPanel(ov)
         tinsert(UISpecialFrames, "BagsQoLOverviewFrame")
-        -- it follows the bags window (see SavePosition too)
-        for _, w in ipairs({ bagWin, bankWin }) do
-            w.f:HookScript("OnShow", Place)
-        end
-        bankWin.f:HookScript("OnHide", Place)
+        ns.AddPanel(ov)
         -- opened together with the bags, it closes with them
         f:HookScript("OnShow", function() if ov:IsShown() then ov.zWithBags = true end end)
         hooksecurefunc(f, "Hide", function() if ov.zWithBags then ov:Hide() end end)
@@ -3114,14 +3175,10 @@ do
             SetActive(ns.overviewButton, true)
             ov.zWithBags = f:IsShown()
             if dirty then Refresh(true) else ns.UpdateOverview() end
-            Place()
+            ns.PanelShown(ov)
         end)
-        ov:SetScript("OnHide", function()
-            SetActive(ns.overviewButton, false)
-            if ns.PlaceAppearance then ns.PlaceAppearance() end
-        end)
+        ov:SetScript("OnHide", function() SetActive(ns.overviewButton, false) end)
         ns.overview = ov
-        Place()
     end
 
     local function Head(text)
@@ -3360,8 +3417,6 @@ do
         ov:SetShown(not ov:IsShown())
         PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB or 841)
     end
-
-    ns.PlaceOverview = Place
 end
 
 ---------------------------------------------------------------------------
@@ -3372,36 +3427,6 @@ do
     local W, PADA, ROW_H = 230, 12, 22
     local ap
     local rows, swatches = {}, {}
-
-    -- on the side with more room, past the Overview when that is there; the other side when the bank window
-    -- is in the way and that side is free
-    function ns.PlaceAppearance()
-        if not (ap and ap:IsShown()) then return end
-        local left, right, top = f:GetLeft(), f:GetRight(), f:GetTop()
-        ap:ClearAllPoints()
-        if not (left and right and top) then ap:SetPoint("CENTER", UIParent, "CENTER") return end
-        local ov = ns.overview
-        local ovShown = ov and ov:IsShown()
-        local pastL, pastR = ovShown and ov.zLeft, ovShown and not ov.zLeft
-        local x1 = left - (pastL and ov:GetWidth() + 6 or 0) - 6 -- its right edge, on the left side
-        local x2 = right + (pastR and ov:GetWidth() + 6 or 0) + 6 -- its left edge, on the right side
-        local roomL, roomR = x1, UIParent:GetWidth() - x2
-        local bank = bankWin.f
-        local function Free(onLeft)
-            if (onLeft and roomL or roomR) < W then return false end
-            if not (bank:IsShown() and bank:GetLeft()) then return true end
-            local from = onLeft and x1 - W or x2
-            return bank:GetRight() <= from or bank:GetLeft() >= from + W
-                or bank:GetBottom() >= top or bank:GetTop() <= top - ap:GetHeight()
-        end
-        local onLeft = roomL >= roomR
-        if not Free(onLeft) and Free(not onLeft) then onLeft = not onLeft end
-        if onLeft then
-            ap:SetPoint("TOPRIGHT", pastL and ov or f, "TOPLEFT", -6, 0)
-        else
-            ap:SetPoint("TOPLEFT", pastR and ov or f, "TOPRIGHT", 6, 0)
-        end
-    end
 
     -- the game's colour picker: the windows follow while you choose; Cancel puts back what was there
     local function Pick(key)
@@ -3456,8 +3481,12 @@ do
         ap:EnableMouse(true)
         ns.PaintPanel(ap)
         tinsert(UISpecialFrames, "BagsQoLAppearanceFrame")
+        local back = FlatButton(ap, "<", 20)
+        back:SetPoint("TOPLEFT", PADA, -8)
+        back.tip = "Back to Options."
+        back:SetScript("OnClick", function() ns.ToggleOptions() end)
         local title = ap:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        title:SetPoint("TOPLEFT", PADA, -10)
+        title:SetPoint("LEFT", back, "RIGHT", 8, 0)
         title:SetText("Appearance")
         ns.PaintText(title, "title")
         local close = CreateFrame("Button", nil, ap, "UIPanelCloseButton")
@@ -3558,10 +3587,9 @@ do
             value:SetText(op .. "%")
             if math.floor(slider:GetValue() + 0.5) ~= op then slider:SetValue(op) end
         end)
-        ap:SetScript("OnShow", ns.PlaceAppearance)
+        ns.AddPanel(ap)
+        ap:SetScript("OnShow", ns.PanelShown)
         f:HookScript("OnHide", function() ap:Hide() end)
-        bankWin.f:HookScript("OnShow", ns.PlaceAppearance)
-        bankWin.f:HookScript("OnHide", ns.PlaceAppearance)
     end
 
     function ns.ToggleAppearance()
@@ -3639,6 +3667,7 @@ for _, w in ipairs({ bagWin, bankWin }) do
         -- no sound when it only comes back with the interface (Alt+Z)
         if not self.zOpen then PlaySound(SOUNDKIT and SOUNDKIT.IG_BACKPACK_OPEN or 862) end
         self.zOpen = true
+        ns.PlacePanels() -- (now that it has its size)
     end)
     w.search:SetScript("OnTextChanged", function() if wf:IsShown() then LayoutWindow(w) end end)
     w.search:SetScript("OnEditFocusGained", function() w.searchHint:Hide() end)
@@ -4601,8 +4630,7 @@ SlashCmdList.BAGSQOL = function(msg)
         PlaceWindow(bagWin, "BOTTOMRIGHT", -60, 110)
         PlaceWindow(bankWin, "TOPLEFT", 40, -110)
         Layout()
-        ns.PlaceOverview()
-        ns.PlaceAppearance()
+        ns.PlacePanels()
         print("|cffd4a84bBags QoL|r: windows moved back to their place and size.")
     elseif msg == "clear" then
         wipe(db.manual)
