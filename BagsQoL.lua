@@ -91,6 +91,13 @@ local isBankBag = {}
 for _, bag in ipairs(BankBags()) do isBankBag[bag] = true end
 if BI.Reagentbank then isBankBag[BI.Reagentbank] = true end
 
+-- the keyring's container, nil where the game has none (its number is read from the game: it was
+-- the bank's on older clients)
+if C_ActionBar and C_ActionBar.ShouldShowKeyring and C_ActionBar.ShouldShowKeyring() then
+    local id = BI.Keyring or KEYRING_CONTAINER
+    if id and not isBankBag[id] then ns.KEYRING = id end
+end
+
 -- the equipment slot that holds the bag of a bank container (nil for the bank itself)
 local ToInv = (C and C.ContainerIDToInventoryID) or _G.ContainerIDToInventoryID
 local function BagInvSlot(bag)
@@ -651,6 +658,8 @@ local OPTION_LIST = {
       tip = "On green and blue gear: what disenchanting gives, the vendor, auction and disenchant value, and which pays most." },
     { key = "hideOverlays", invert = true, label = "Item level, upgrade arrow and BoE on icons",
       tip = "On weapons and armor: the item level (bottom left) and BoE when it binds on equip and isn't bound yet. With Forever Leveling BiS installed and its Bag upgrades setting on, also its upgrade arrow: green for an upgrade now, blue for later, gold for level 60 (blue and gold are turned on in its settings too)." },
+    { key = "hideBarCount", invert = true, label = "Free slots on the bag bar",
+      tip = "The backpack button of the game's bag bar shows your free slots out of all of them, for example 5/89 (special bags and the keyring don't count). Orange at the Make Room limit, red when your bags are full. It replaces the game's own number there." },
     { key = "roomAt", cycle = { 3, 5, 8, 0, 1, 2 }, label = "Make Room at %s free slots",
       tip = "When your bags have this many free slots or fewer, quest items whose quests are over for you and then the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Click to change the number; 'off' turns it off." },
     { key = "keepOneGroup", invert = true, label = "Split Keep into groups",
@@ -723,6 +732,7 @@ for i, opt in ipairs(OPTION_LIST) do
         if opt.key == "keepOneGroup" and ns.Layout then ns.Layout() end
         if opt.key == "hideOverlays" and ns.Layout then ns.Layout() end
         if opt.key == "roomAt" and ns.Refresh then ns.Refresh() end
+        if opt.key == "roomAt" or opt.key == "hideBarCount" then ns.UpdateBarCount() end
     end)
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1047,7 +1057,7 @@ local function NewButton(bag, slot)
 
     -- Alt+click: change the label by hand
     b:HookScript("OnClick", function(self, button)
-        if button == "LeftButton" and IsAltKeyDown() and self.itemID then
+        if button == "LeftButton" and IsAltKeyDown() and self.itemID and self.bag ~= ns.KEYRING then
             ns.CycleManual(self.itemID)
         end
     end)
@@ -1153,7 +1163,7 @@ local function GetGhost(w, i)
     g:SetScript("OnClick", function(self)
         local e = self.zEntry
         if not (e and e.info) then return end
-        if IsAltKeyDown() then
+        if IsAltKeyDown() and not e.keyring then
             -- labels belong to the character you play: not from another character's bags
             if ns.ViewingAlt and ns.ViewingAlt() then
                 print("|cffd4a84bBags QoL|r: labels can be changed only on your own items.")
@@ -1290,6 +1300,40 @@ end
 local BAG_IDS = {}
 for bag = 0, NUM_BAGS do BAG_IDS[#BAG_IDS + 1] = bag end
 
+-- a key: always Keep, whatever its price or its quests say (being "special", it also stays out of
+-- selling, Make Room and the free slots)
+function ns.JudgeKey(e, info, otherChar)
+    Judge(e, info, false, nil, otherChar)
+    e.verdict, e.reason, e.value = "K", "On your keyring: always kept.", 0
+    e.manual, e.canDestroy, e.liq, e.upgrade = nil, nil, nil, nil
+end
+
+function ns.HasKeys()
+    for _, e in ipairs(entries) do if e.keyring then return true end end
+    return false
+end
+
+-- the keyring: your keys and one empty slot to drop another one on (nothing while you have no keys)
+function ns.ReadKeyring(list)
+    local bag = ns.KEYRING
+    if not bag then return end
+    local keys, empty = 0, nil
+    for slot = 1, NumSlots(bag) do
+        local info = SlotInfo(bag, slot)
+        if info and info.itemID then
+            local e = { bag = bag, slot = slot, special = true, keyring = true, bagName = KEYRING or "Keyring" }
+            ns.JudgeKey(e, info)
+            list[#list + 1] = e
+            keys = keys + 1
+        else
+            empty = empty or slot
+        end
+    end
+    if keys > 0 and empty then
+        list[#list + 1] = { bag = bag, slot = empty, special = true, keyring = true, bagName = KEYRING or "Keyring" }
+    end
+end
+
 ---------------------------------------------------------------------------
 -- The bank: read live at the banker (and saved for later), or rebuilt from what was saved.
 -- Saved for every character in BagsQoLDB.banks["Name-Realm"], so other characters can be shown later.
@@ -1373,16 +1417,20 @@ local function FromSaved(list, saved, otherChar) -- otherChar: another character
         byBag[s.bag][s.slot] = s
     end
     for _, b in ipairs(saved.bags or {}) do
-        local special = (b.family and b.family ~= 0) and true or false
+        local special = (b.keyring or (b.family and b.family ~= 0)) and true or false
         for slot = 1, b.size or 0 do
-            local e = { bag = b.id, slot = slot, ghost = true, special = special, bagName = b.name, family = b.family }
+            local e = { bag = b.id, slot = slot, ghost = true, special = special, bagName = b.name, family = b.family,
+                keyring = b.keyring }
             local s = byBag[b.id] and byBag[b.id][slot]
-            if s and s.id then
+            if s and s.id and b.keyring then
+                ns.JudgeKey(e, { itemID = s.id, hyperlink = s.link, stackCount = s.count, iconFileID = s.icon,
+                    quality = s.q, isBound = s.bound }, otherChar)
+            elseif s and s.id then
                 Judge(e, { itemID = s.id, hyperlink = s.link, stackCount = s.count, iconFileID = s.icon,
                     quality = s.q, isBound = s.bound, hasLoot = s.loot, hasNoValue = s.novalue }, s.quest, nil,
                     otherChar)
             end
-            list[#list + 1] = e
+            if e.info or not b.keyring then list[#list + 1] = e end -- (a saved keyring: only its keys)
         end
     end
 end
@@ -1436,6 +1484,18 @@ local function SaveBagsCopy(force)
         end
     end
     if #bags == 0 then return end -- (bags not loaded yet)
+    local keys = {}
+    ns.ReadKeyring(keys)
+    if #keys > 0 then
+        bags[#bags + 1] = { id = ns.KEYRING, size = NumSlots(ns.KEYRING), name = keys[1].bagName, keyring = true }
+        for _, e in ipairs(keys) do
+            local info = e.info
+            if info then
+                slots[#slots + 1] = { bag = e.bag, slot = e.slot, id = info.itemID, link = info.hyperlink,
+                    count = info.stackCount, icon = info.iconFileID, q = info.quality, bound = info.isBound or nil }
+            end
+        end
+    end
     me.bagsCopy = { t = time(), bags = bags, slots = slots }
     me.money = GetMoney()
     me.reals = ns.Reals() or me.reals
@@ -1504,6 +1564,7 @@ local function Scan(force)
     wipe(entries)
     wipe(pending)
     ReadBags(entries, BAG_IDS, function(bag) return bag > 0 end)
+    ns.ReadKeyring(entries)
     -- new items: when you have more of an item than at the last look, its stacks that weren't there
     -- or that grew are new (having more is asked first: splitting a stack makes nothing new)
     local counts, stacks = {}, {}
@@ -1518,7 +1579,7 @@ local function Scan(force)
     if db.known and db.stacks then -- (the very first look marks nothing)
         for _, e in ipairs(entries) do
             local id = e.stackKey and e.info.itemID
-            if id and counts[id] > (db.known[id] or 0) and stacks[e.stackKey] > (db.stacks[e.stackKey] or 0) then
+            if id and (db.keysSeen or not e.keyring) and counts[id] > (db.known[id] or 0) and stacks[e.stackKey] > (db.stacks[e.stackKey] or 0) then
                 db.newItems[e.stackKey] = true
             end
         end
@@ -1527,6 +1588,7 @@ local function Scan(force)
         if not stacks[key] then db.newItems[key] = nil end -- gone from the bags
     end
     db.known, db.stacks = counts, stacks
+    db.keysSeen = true -- (the first look at the keyring marks nothing as new)
     SaveCounts("bags", counts)
     SaveBagsCopy()
     MarkRoom()
@@ -1708,7 +1770,12 @@ local function LayoutWindow(w)
             local family = list[1].family or 0
             local isSoul = bit and bit.band(family, 4) ~= 0
             local color = isSoul and { 0.60, 0.40, 0.85 } or { 0.30, 0.75, 0.70 }
-            if not Header(list[1].bagName or "Special bag", color, ("%d free"):format(free), "bag" .. bag) then Grid(list) end
+            local note = ("%d free"):format(free)
+            if list[1].keyring then
+                local n = #list - free
+                color, note = { 0.85, 0.72, 0.35 }, ("%d key%s"):format(n, n == 1 and "" or "s")
+            end
+            if not Header(list[1].bagName or "Special bag", color, note, "bag" .. bag) then Grid(list) end
         end
         if #empty > 0 then
             if not Header("Empty slots", { 0.55, 0.55, 0.55 }, ("%d free"):format(#empty), "empty") then Grid(empty) end
@@ -3713,7 +3780,7 @@ end
 local function AddHintLine(tooltip)
     local owner = tooltip:GetOwner()
     local e = owner and owner.zEntry
-    if not e or not e.verdict or owner.zNoHint or not AnyShown() then return end
+    if not e or not e.verdict or e.keyring or owner.zNoHint or not AnyShown() then return end
     tooltip:AddLine("Alt+click to change the label.", 0.5, 0.5, 0.5)
     tooltip:Show()
 end
@@ -3920,7 +3987,58 @@ else
 end
 
 ---------------------------------------------------------------------------
--- Replace the game's bag windows (bags 0-5 only)
+-- Free slots on the backpack button of the game's bag bar: "5/89", as in the bags window's header.
+-- Counted from the bags themselves, so it's right also while the window is closed.
+---------------------------------------------------------------------------
+do
+    local text
+    local function BlizzardCount(button)
+        if not button.FreeSlots then return end
+        local on = GetCVar and GetCVar("displayFreeBagSlots") == "1"
+        button.FreeSlots:SetShown(on and db.hideBarCount and true or false)
+    end
+
+    function ns.UpdateBarCount()
+        local button = MainMenuBarBackpackButton
+        if not (button and db) then return end
+        if not text then
+            text = button:CreateFontString(nil, "OVERLAY", nil, 7)
+            text:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+            text:SetPoint("BOTTOMRIGHT", -2, 3)
+            -- the game shows its own number again when you change its setting: only one of the two
+            if button.SetCountShown then hooksecurefunc(button, "SetCountShown", BlizzardCount) end
+        end
+        BlizzardCount(button)
+        text:SetShown(not db.hideBarCount)
+        if db.hideBarCount then return end
+        local free, total = 0, 0
+        for _, bag in ipairs(BAG_IDS) do
+            local size = NumSlots(bag)
+            if size > 0 and (bag == 0 or BagFamily(bag) == 0) then
+                total = total + size
+                free = free + ((C and C.GetContainerNumFreeSlots or GetContainerNumFreeSlots)(bag) or 0)
+            end
+        end
+        if total == 0 then text:SetText("") return end -- (bags not loaded yet)
+        text:SetFormattedText("%d/%d", free, total)
+        local at = RoomAt()
+        if free == 0 then
+            text:SetTextColor(1, 0.25, 0.25)
+        elseif at > 0 and free <= at then
+            text:SetTextColor(1, 0.6, 0.2)
+        else
+            text:SetTextColor(1, 1, 1)
+        end
+    end
+
+    local watch = CreateFrame("Frame")
+    watch:RegisterEvent("PLAYER_ENTERING_WORLD")
+    watch:RegisterEvent("BAG_UPDATE_DELAYED")
+    watch:SetScript("OnEvent", function() ns.UpdateBarCount() end)
+end
+
+---------------------------------------------------------------------------
+-- Replace the game's bag windows (bags 0-5 and the keyring)
 ---------------------------------------------------------------------------
 local hider = CreateFrame("Frame")
 hider:Hide()
@@ -3931,7 +4049,7 @@ local function HideBlizzardBags()
         local cf = _G["ContainerFrame" .. i]
         if cf then
             hooksecurefunc(cf, "SetID", function(frame, bag)
-                if bag and bag >= 0 and bag <= NUM_BAGS then
+                if bag and (bag == ns.KEYRING or bag >= 0 and bag <= NUM_BAGS) then
                     frame:SetParent(hider)
                 elseif frame:GetParent() == hider then
                     frame:SetParent(blizzParent)
@@ -3998,7 +4116,26 @@ hooksecurefunc("ToggleAllBags", ToggleBags)
 hooksecurefunc("ToggleBackpack", ToggleBags)
 if OpenBackpack then hooksecurefunc("OpenBackpack", ShowBags) end
 hooksecurefunc("ToggleBag", function(bag)
-    if bag and bag >= 0 and bag <= NUM_BAGS then ToggleBags() end
+    if not bag then return end
+    if bag == ns.KEYRING then
+        -- the keyring button: opens the bags with the Keyring section open, or closes them
+        if not Claim() then return end
+        local key = "bag" .. bag
+        local folded = db.collapsed[key] and db.view ~= "plain" and not viewKey
+        if folded then db.collapsed[key] = nil end
+        if not f:IsShown() then
+            -- through the game, so it knows the bags are open and B then closes them (its own keyring
+            -- window first: with any bag window open it would open nothing)
+            CloseBag(bag)
+            OpenAllBags()
+        elseif folded and ns.HasKeys() then
+            Layout()
+        else
+            f:Hide()
+        end
+    elseif bag >= 0 and bag <= NUM_BAGS then
+        ToggleBags()
+    end
 end)
 
 ---------------------------------------------------------------------------
@@ -4296,6 +4433,7 @@ SlashCmdList.BAGSQOL = function(msg)
         local n = tonumber(msg:match("^room%s+(%d+)"))
         if n then
             db.roomAt = n
+            ns.UpdateBarCount()
             print(("|cffd4a84bBags QoL|r: Make Room %s."):format(n > 0 and ("starts at " .. n .. " free slots") or "is off"))
             Refresh()
         else
