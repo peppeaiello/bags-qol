@@ -455,7 +455,7 @@ local function NewWindow(kind)
 
     w.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     w.hint:SetPoint("BOTTOMRIGHT", -rightPad, 12)
-    w.hint:SetText("Alt+click an item to change its label")
+    w.hint:SetText("Drag an item onto a section to change its label")
 
     w.actionButton = FlatButton(f, "", 140) -- Sell all (bags) or Buy bank tab (bank)
     w.actionButton:SetPoint("BOTTOMRIGHT", -rightPad, 8)
@@ -1055,7 +1055,7 @@ local function NewButton(bag, slot)
 
     AddBadge(b)
 
-    -- Alt+click: change the label by hand
+    -- Alt+click: always Keep, or back to the automatic label
     b:HookScript("OnClick", function(self, button)
         if button == "LeftButton" and IsAltKeyDown() and self.itemID and self.bag ~= ns.KEYRING then
             ns.CycleManual(self.itemID)
@@ -1222,7 +1222,7 @@ local function Judge(e, info, isQuest, questID, otherChar)
     local manual = db.manual[info.itemID]
     if manual and ns.VERDICT[manual] then
         e.verdict, e.manual = manual, true
-        e.reason = "You set this label by hand (Alt+click to change)."
+        e.reason = "You chose this label yourself."
         local vendor = select(11, ns.GetInfo(info.hyperlink or info.itemID)) or 0
         local ah = not info.isBound and ns.AuctionPrice(info.itemID) -- (a soulbound one can't be auctioned)
         e.value = (manual == "A" and ah and ah * (info.stackCount or 1)) or vendor * (info.stackCount or 1)
@@ -1618,6 +1618,8 @@ local function LayoutWindow(w)
     w.searchClear:SetShown(text ~= "")
     local y = 0
     local usedHeaders = 0
+    local zones = {} -- where each label's sections are, to drop an item on them
+    w.dropZones = zones
     -- columns from the window width (saved by the corner grip), 10 by default
     local frameW = db[w.wKey] or (10 * SIZE + 9 * GAP + PAD * 2 + SCROLLBAR)
     local viewW = frameW - PAD * 2 - SCROLLBAR
@@ -1646,6 +1648,7 @@ local function LayoutWindow(w)
         h.label:SetText(label)
         h.label:SetTextColor(color[1], color[2], color[3])
         h.value:SetText(valueText or "")
+        h.value:SetAlpha(1) -- (hidden under "Drop here")
         h.rule:SetVertexColor(color[1], color[2], color[3], 0.25)
         h:Show()
         y = y + SECTION
@@ -1736,11 +1739,14 @@ local function LayoutWindow(w)
                     for _, g in ipairs(KEEP_GROUPS) do
                         local sub = byGroup[g.key]
                         if sub then
+                            local top = y
                             local subText = ("%d item%s"):format(#sub, #sub == 1 and "" or "s")
                             if not Header(v.label .. "  ·  " .. g.label, g.color, subText, "K_" .. g.key) then Grid(sub) end
+                            zones[#zones + 1] = { label = k, top = top, bottom = y, header = w.headers[usedHeaders] }
                         end
                     end
                 else
+                    local top = y
                     local closed = Header(v.label, v.color, valueText, k)
                     if k == "D" then
                         -- hover the title: what all of them give together
@@ -1749,6 +1755,7 @@ local function LayoutWindow(w)
                         if not w.isBank then dHeader = w.headers[usedHeaders] end
                     end
                     if not closed then Grid(list) end
+                    zones[#zones + 1] = { label = k, top = top, bottom = y, header = w.headers[usedHeaders] }
                 end
             end
         end
@@ -1806,8 +1813,181 @@ local function LayoutWindow(w)
     w.UpdateScroll()
     -- (never on another character's bags: the button disenchants your own items)
     if not w.isBank and ns.PlaceDisenchant then ns.PlaceDisenchant((not viewKey) and dHeader or nil) end
+    zones.left, zones.width = xoff, width
+    ns.PlaceDrops(w)
 end
 ns.LayoutWindow = LayoutWindow
+
+---------------------------------------------------------------------------
+-- Drag an item onto a section to change its label. While you hold an item of this window, the
+-- sections with another label light up, and the footer shows all five labels (so also the ones
+-- with no section now, scrolled away, or in the plain bag order). The item stays in its slot.
+-- Its own section, the empty slots and the special bags work as always (stacking, moving).
+---------------------------------------------------------------------------
+do
+    local held -- { bag, slot, id } of the item on the cursor, when it comes from your bags or bank
+
+    -- the entry of the held item, when this window shows it
+    local function HeldEntry(w)
+        if not held or (isBankBag[held.bag] or false) ~= w.isBank or held.bag == ns.KEYRING then return nil end
+        if w.isBank then
+            if not bankLive then return nil end
+        elseif viewKey then
+            return nil
+        end
+        local b = buttons[held.bag] and buttons[held.bag][held.slot]
+        local e = b and b.zEntry
+        if e and e.info and e.info.itemID == held.id then return e end
+    end
+
+    -- why an item can't have a label (nil: it can)
+    local function Refused(e, label)
+        local info = e.info
+        local _, _, quality, _, _, _, _, _, equipLoc, _, price, classID, _, bindType = ns.GetInfo(info.hyperlink or info.itemID)
+        if label == "D" then
+            quality, classID = quality or info.quality or 1, classID or e.classID
+            if (classID ~= 2 and classID ~= 4) or quality < 2 or quality > 4
+                or equipLoc == "INVTYPE_BODY" or equipLoc == "INVTYPE_TABARD" then
+                return "can't be disenchanted"
+            end
+        elseif label == "A" then
+            if info.isBound or bindType == 1 or bindType == 4 then return "soulbound" end
+        elseif label == "S" then
+            if info.hasNoValue or price == 0 then return "no vendor price" end
+        end
+    end
+
+    local function Paint(z, over)
+        local c = z.why and { 0.5, 0.5, 0.5 } or ns.VERDICT[z.label].color
+        local on = over and not z.why
+        z.fill:SetColorTexture(c[1] * 0.5, c[2] * 0.5, c[3] * 0.5, on and 0.65 or z.base)
+        for _, t in ipairs(z.edges) do t:SetColorTexture(c[1], c[2], c[3], on and 1 or 0.6) end
+        z.text:SetTextColor(c[1], c[2], c[3])
+    end
+
+    local function Drop(z)
+        local e = HeldEntry(z.w)
+        if not e then return end
+        local id, link, label, why = e.info.itemID, e.info.hyperlink or e.name, z.label, z.why
+        ClearCursor() -- (the item goes back to its slot)
+        if why then
+            print(("|cffd4a84bBags QoL|r: %s can't go to %s: %s."):format(link, ns.VERDICT[label].label, why))
+        else
+            ns.SetManual(id, label)
+        end
+    end
+
+    local function NewZone(w, parent, level)
+        local z = CreateFrame("Button", nil, parent)
+        z.w = w
+        z:SetFrameLevel(parent:GetFrameLevel() + level)
+        z.fill = z:CreateTexture(nil, "BACKGROUND")
+        z.fill:SetAllPoints()
+        z.edges = {}
+        for i, p in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
+            { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+            local t = z:CreateTexture(nil, "BORDER")
+            t:SetPoint(p[1])
+            t:SetPoint(p[2])
+            if i <= 2 then t:SetHeight(1) else t:SetWidth(1) end
+            z.edges[i] = t
+        end
+        z.text = z:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        z:SetScript("OnEnter", function(self) Paint(self, true) end)
+        z:SetScript("OnLeave", function(self) Paint(self) end)
+        z:SetScript("OnReceiveDrag", Drop)
+        z:SetScript("OnClick", Drop)
+        return z
+    end
+
+    local function NewBar(w)
+        local bar = CreateFrame("Frame", nil, w.f)
+        bar:SetPoint("BOTTOMLEFT", 1, 1)
+        bar:SetPoint("BOTTOMRIGHT", -1, 1)
+        bar:SetHeight(FOOTER - 2)
+        bar:SetFrameLevel(w.f:GetFrameLevel() + 60)
+        bar:EnableMouse(true)
+        local bg = bar:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.05, 0.04, 0.04, 1)
+        bar.zones = {}
+        for i, label in ipairs(ns.ORDER) do
+            local z = NewZone(w, bar, 2)
+            z.label, z.base = label, 0.35
+            z.text:SetPoint("CENTER")
+            bar.zones[i] = z
+        end
+        return bar
+    end
+
+    function ns.PlaceDrops(w)
+        local e = HeldEntry(w)
+        w.drops = w.drops or {}
+        local used = 0
+        if e then
+            local why = {}
+            for _, label in ipairs(ns.ORDER) do why[label] = Refused(e, label) end
+            for _, place in ipairs(w.dropZones or {}) do
+                if place.label ~= e.verdict or e.special then -- (one in a special bag is shown in no section)
+                    used = used + 1
+                    local z = w.drops[used]
+                    if not z then
+                        z = NewZone(w, w.content, 50)
+                        z.base = 0.3
+                        z.text:SetPoint("TOPRIGHT", -4, -5)
+                        w.drops[used] = z
+                    end
+                    z.label, z.why = place.label, why[place.label]
+                    z.text:SetText(z.why or "Drop here")
+                    place.header.value:SetAlpha(0)
+                    z:ClearAllPoints()
+                    z:SetPoint("TOPLEFT", w.content, "TOPLEFT", w.dropZones.left - 2, -place.top + 1)
+                    z:SetSize(w.dropZones.width + 4, math.max(SECTION - 2, place.bottom - place.top - 4))
+                    z:Show()
+                    Paint(z, z:IsMouseOver())
+                end
+            end
+            local bar = w.dropBar or NewBar(w)
+            w.dropBar = bar
+            local each = (w.f:GetWidth() - 2 - 8 - 4 * (#bar.zones - 1)) / #bar.zones
+            for i, z in ipairs(bar.zones) do
+                z.why = why[z.label]
+                z:ClearAllPoints()
+                z:SetPoint("LEFT", 4 + (i - 1) * (each + 4), 0)
+                z:SetSize(each, FOOTER - 10)
+                z.text:SetText(ns.VERDICT[z.label].label)
+                Paint(z, z:IsMouseOver())
+            end
+            bar:Show()
+        else
+            if w.dropBar then w.dropBar:Hide() end
+            for _, h in ipairs(w.headers) do h.value:SetAlpha(1) end
+        end
+        for i = used + 1, #w.drops do w.drops[i]:Hide() end
+    end
+
+    local function Look()
+        local old = held
+        held = nil
+        local kind, id = GetCursorInfo()
+        -- (not while Make room asks before destroying the item it lifted)
+        if kind == "item" and not (StaticPopup_Visible and StaticPopup_Visible("BAGSQOL_DESTROY"))
+            and C_Cursor and C_Cursor.GetCursorItem then
+            local loc = C_Cursor.GetCursorItem()
+            if loc and loc.IsBagAndSlot and loc:IsBagAndSlot() then
+                local bag, slot = loc:GetBagAndSlot()
+                held = { bag = bag, slot = slot, id = id }
+            end
+        end
+        if not (held or old) then return end
+        for _, w in ipairs({ bagWin, bankWin }) do ns.PlaceDrops(w) end
+    end
+
+    local watch = CreateFrame("Frame")
+    watch:RegisterEvent("CURSOR_CHANGED")
+    -- (a moment later: the click or the question that goes with it is over)
+    watch:SetScript("OnEvent", function() C_Timer.After(0, Look) end)
+end
 
 local function Layout()
     if bagWin.f:IsShown() then LayoutWindow(bagWin) end
@@ -2042,7 +2222,7 @@ if BuybackItem then
         if soldByUs[id] and db then
             soldByUs[id] = nil
             db.manual[id] = "K"
-            print(("|cffd4a84bBags QoL|r: you bought back %s: it's now always Keep (Alt+click to change)."):format(link))
+            print(("|cffd4a84bBags QoL|r: you bought back %s: it's now always Keep (Alt+click: automatic again)."):format(link))
         end
         if ns.Refresh then C_Timer.After(0.3, function() ns.Refresh() end) end
     end)
@@ -3078,6 +3258,8 @@ do
                 loading, noDB = loading or a.loading, noDB or a.noDB
                 if e.canDestroy then
                     over[#over + 1] = e
+                elseif e.manual then
+                    n.yours = (n.yours or 0) + 1
                 elseif a.reason and a.reason:find("^Keep") then
                     n.log = n.log + 1
                 else
@@ -3093,6 +3275,7 @@ do
         end
         if not any then Row("None.", "", GREY) return end
         if n.log > 0 then Row("Quest in your log: keep", n.log, nil, GOLD) end
+        if n.yours then Row("Put here by you", n.yours) end
         if n.open > 0 then Row("Quest not taken yet", n.open) end
         if n.other > 0 then Row("Another class or race", n.other) end
         if n.done > 0 then Row("Quest done", n.done) end
@@ -3466,19 +3649,17 @@ for _, w in ipairs({ bagWin, bankWin }) do
     end)
 end
 
--- Alt+click order: auto -> Keep -> Sell -> Disenchant -> Auction -> auto
-local CYCLE = { K = "S", S = "D", D = "A", A = nil }
-function ns.CycleManual(itemID)
-    local cur = db.manual[itemID]
-    if cur == nil then
-        db.manual[itemID] = "K"
-    else
-        db.manual[itemID] = CYCLE[cur]
-    end
-    local now = db.manual[itemID]
-    local label = now and ns.VERDICT[now].label or "automatic"
-    print(("|cffd4a84bBags QoL|r: %s is now %s."):format(select(2, ns.GetInfo(itemID)) or itemID, label))
+-- the label you choose for an item (nil: the automatic one); it's for every copy of it
+function ns.SetManual(itemID, label)
+    db.manual[itemID] = label
+    print(("|cffd4a84bBags QoL|r: %s is now %s."):format(select(2, ns.GetInfo(itemID)) or itemID,
+        label and ns.VERDICT[label].label or "automatic"))
     QueueRefresh()
+end
+
+-- Alt+click: a label you chose goes back to automatic, an automatic one becomes always Keep
+function ns.CycleManual(itemID)
+    ns.SetManual(itemID, not db.manual[itemID] and "K" or nil)
 end
 
 ---------------------------------------------------------------------------
@@ -3781,7 +3962,8 @@ local function AddHintLine(tooltip)
     local owner = tooltip:GetOwner()
     local e = owner and owner.zEntry
     if not e or not e.verdict or e.keyring or owner.zNoHint or not AnyShown() then return end
-    tooltip:AddLine("Alt+click to change the label.", 0.5, 0.5, 0.5)
+    if not e.ghost then tooltip:AddLine("Drag it onto a section to change its label.", 0.5, 0.5, 0.5) end
+    tooltip:AddLine(e.manual and "Alt+click: back to the automatic label." or "Alt+click: always Keep.", 0.5, 0.5, 0.5)
     tooltip:Show()
 end
 
