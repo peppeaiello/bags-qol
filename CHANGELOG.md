@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 - New: drag an item onto a section to change its label, Quest included. While you hold it, the sections light up and all five labels show at the bottom of the window. The item stays in its slot; only its label changes.
 - Alt+click now puts a label you chose back to automatic, or makes an automatic item always Keep.
 - The auction price in the tooltip always says how old it is (for example 2h ago), not only after 3 days.
