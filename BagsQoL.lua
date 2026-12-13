@@ -710,8 +710,8 @@ local OPTION_LIST = {
     { head = "Bags and bank" },
     { key = "keepOneGroup", invert = true, label = "Split Keep into groups",
       tip = "Keep is shown as Gear, Consumables, Materials and Other, each with its own +/-. Turn it off for one Keep section." },
-    { key = "roomAt", cycle = { 3, 5, 8, 0, 1, 2 }, label = "Make Room at",
-      tip = "When your bags have this many free slots or fewer, quest items whose quests are over for you and then the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Click to change the number; 'off' turns it off." },
+    { key = "roomAt", count = true, label = "Make Room at",
+      tip = "When your bags have this many free slots or fewer, quest items whose quests are over for you and then the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Change the number with - and +; click the name to turn it off or on." },
     { key = "hideBarCount", invert = true, label = "Free slots on the bag bar",
       tip = "The backpack button of the game's bag bar shows your free slots out of all of them, for example 5/89 (special bags and the keyring don't count). Orange at the Make Room limit, red when your bags are full. It replaces the game's own number there." },
     { key = "blizzBank", invert = true, label = "Use Bags QoL for the bank",
@@ -736,7 +736,7 @@ local function UpdateSwitches()
     for _, sw in ipairs(switches) do
         local on = db and db[sw.key] and true or false
         if sw.invert then on = not on end
-        if sw.cycle then
+        if sw.count then
             local n = RoomAt()
             on = n > 0
             sw.value:SetText(n == 0 and "off" or n == 1 and "1 free slot" or n .. " free slots")
@@ -803,23 +803,8 @@ local function Switch(opt)
     local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("LEFT", box, "RIGHT", 8, 0)
     label:SetText(opt.label)
-    local value -- what a click changes, when it isn't just on or off
-    if opt.cycle then
-        value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        value:SetPoint("RIGHT")
-        ns.PaintText(value, "title")
-    end
-    row:SetScript("OnClick", function()
-        if opt.cycle then
-            -- the next value in the list
-            local cur, nextV = RoomAt(), opt.cycle[1]
-            for k, v in ipairs(opt.cycle) do
-                if v == cur then nextV = opt.cycle[k % #opt.cycle + 1] break end
-            end
-            db[opt.key] = nextV
-        else
-            db[opt.key] = not db[opt.key] or nil
-        end
+    local value -- Make Room: its number of free slots, between a - and a + button
+    local function Changed()
         PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
         UpdateSwitches()
         if opt.key == "blizzBank" and ns.ApplyBankChoice then ns.ApplyBankChoice() end
@@ -827,6 +812,42 @@ local function Switch(opt)
         if opt.key == "hideOverlays" and ns.Layout then ns.Layout() end
         if opt.key == "roomAt" and ns.Refresh then ns.Refresh() end
         if opt.key == "roomAt" or opt.key == "hideBarCount" then ns.UpdateBarCount() end
+    end
+    if opt.count then
+        local function Step(text, by, tip)
+            local b = FlatButton(row, text, 20)
+            b:SetHeight(18)
+            b.tip = tip
+            b:SetScript("OnClick", function()
+                local n = RoomAt()
+                -- (while it's off, + turns it on again at the number it had)
+                if n == 0 then n = by > 0 and (db.roomLast or 3) or 0 else n = math.max(1, n + by) end
+                if n == RoomAt() then return end
+                db.roomAt = n
+                Changed()
+            end)
+            return b
+        end
+        local more = Step("+", 1, "One free slot more: Make Room starts earlier.")
+        more:SetPoint("RIGHT")
+        local less = Step("-", -1, "One free slot less: Make Room starts later.")
+        less:SetPoint("RIGHT", more, "LEFT", -76, 0)
+        value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        value:SetPoint("LEFT", less, "RIGHT", 0, 0)
+        value:SetPoint("RIGHT", more, "LEFT", 0, 0)
+        value:SetJustifyH("CENTER")
+        ns.PaintText(value, "title")
+    end
+    row:SetScript("OnClick", function()
+        if opt.count then
+            -- off, or on again at the number it had
+            local n = RoomAt()
+            if n > 0 then db.roomLast = n end
+            db.roomAt = n > 0 and 0 or db.roomLast or 3
+        else
+            db[opt.key] = not db[opt.key] or nil
+        end
+        Changed()
     end)
     row:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -835,7 +856,7 @@ local function Switch(opt)
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    switches[#switches + 1] = { key = opt.key, invert = opt.invert, cycle = opt.cycle, fill = fill, label = label, value = value }
+    switches[#switches + 1] = { key = opt.key, invert = opt.invert, count = opt.count, fill = fill, label = label, value = value }
 end
 
 for _, opt in ipairs(OPTION_LIST) do
