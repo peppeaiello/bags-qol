@@ -3,6 +3,7 @@
 ## Unreleased
 - New: drag an item onto a section to change its label, Quest included. While you hold it, the sections light up and all five labels show at the bottom of the window. The item stays in its slot; only its label changes.
 - Alt+click now puts a label you chose back to automatic, or makes an automatic item always Keep.
+- The auction price in the tooltip always says how old it is (for example 2h ago), not only after 3 days.
 
 ## 1.5.0
 - New: the keyring has its own section in the bags window, with your keys and a slot to drop another one on. The game's keyring button opens it. Keys are always kept and never offered to sell or destroy. Your other characters' keys are shown too.

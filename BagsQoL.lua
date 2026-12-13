@@ -2018,7 +2018,8 @@ local function Ago(t)
     local s = math.max(0, time() - (t or 0))
     if s < 3600 then return ("%d min ago"):format(math.max(1, math.floor(s / 60))) end
     if s < 86400 then return ("%dh ago"):format(math.floor(s / 3600)) end
-    return ("%d days ago"):format(math.floor(s / 86400))
+    local days = math.floor(s / 86400)
+    return days == 1 and "1 day ago" or ("%d days ago"):format(days)
 end
 
 -- what can be bought at the banker now: a bank tab (this client) or a bank bag slot (older ones)
@@ -3889,8 +3890,7 @@ local function AddVerdictLines(tooltip)
         local n = e.info.stackCount or 1
         local txt = ns.Money(price.p) .. " each"
         if n > 1 then txt = txt .. "  (" .. ns.Money(price.p * n) .. ")" end
-        local age = price.t and (time() - price.t) / 86400
-        if age and age > (ns.OLD_DAYS or 3) then txt = txt .. (" |cff999999%dd old|r"):format(math.floor(age)) end
+        if price.t then txt = txt .. "  |cff999999" .. Ago(price.t) .. "|r" end -- (when your scans last found it)
         tooltip:AddDoubleLine("Auction price", txt, 0.6, 0.8, 1, 1, 1, 1)
     end
     if price and price.n then
