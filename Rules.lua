@@ -341,8 +341,8 @@ end
 --   "own": the price of this very version (at least MIN_LIKE listed)
 --   "few": the price of all its versions, because too few like it were listed
 --   "old": the price of all its versions, from a scan that couldn't tell how many of each there are
--- third result, for "few" and "old": the entry of the one or two like it, if any; fourth: true when they are
--- from an older scan (none listed at the last one)
+-- third result, for "few" and "old": the entry of the few like it, if any; fourth: true when that entry is
+-- older than the last scan
 -- (book: another price book than the one of the last refresh)
 ns.MIN_LIKE = 3
 function ns.PriceOf(itemID, link, book)
@@ -356,7 +356,9 @@ function ns.PriceOf(itemID, link, book)
     local mine = versions[key]
     if type(mine) == "table" and (mine.n or 0) >= ns.MIN_LIKE then return mine, "own" end
     if type(mine) ~= "table" then mine = nil end
-    return all, all.u and "old" or "few", mine, mine and (mine.t or 0) < (all.t or 0) or nil
+    local last = math.max(all.t or 0, book.at or 0)
+    -- (u counts for the last scan only: if a later one found none of the item, there is none of this version either)
+    return all, all.u and (all.t or 0) >= last and "old" or "few", mine, mine and (mine.t or 0) < last or nil
 end
 
 -- how many days old an item's price is (nil: no price)
@@ -484,7 +486,7 @@ local function VersionNote(itemID, link)
     if state ~= "old" and state ~= "few" then return "" end
     local what
     if few and gone then
-        what = ("none like this one listed now, last from %s."):format(Money(few.p))
+        what = ("one like this was last seen from %s."):format(Money(few.p))
     elseif state == "old" then
         what = "scan again for the price of this one."
     elseif few then
@@ -496,7 +498,7 @@ local function VersionNote(itemID, link)
 end
 
 -- Gear with versions, whose label comes from the price of all of them (best: "S" or "D"), while the one or two like
--- this one cost clearly more than that label gives: their entry, and true when none is listed now. Otherwise nil.
+-- this one cost clearly more than that label gives: their entry, and true when it's older than the last scan. Otherwise nil.
 local function DearLikes(best, itemID, bound, link, vendor, de)
     if bound or best == "A" or best == "K" then return nil end
     local _, _, few, gone = ns.PriceOf(itemID, link)
@@ -622,7 +624,7 @@ local function CheckVersion(v, why, value, itemID, bound, link, vendor, de)
     if bound or not ns.AuctionPrice(itemID) then return v, why, value end
     local few, gone = DearLikes(v, itemID, bound, link, vendor, de)
     if few then
-        local like = gone and "none like this one listed now, last from %s" or "few like this one listed, from %s"
+        local like = gone and "one like this was last seen from %s" or "few like this one listed, from %s"
         -- (its value: what is sure, not what the few ask for)
         return "A", ("Check its price at the auction house: " .. like .. ". A vendor pays %s."):format(
             Money(few.p), Money(vendor)), math.max(value or 0, ns.AuctionPrice(itemID))

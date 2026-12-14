@@ -542,6 +542,14 @@ local function UpdateButton()
     end
 end
 
+-- How far the last scan got, saved so a scan that went wrong can be looked into afterwards (numbers only)
+local function Trace(stage, more)
+    local db = Store()
+    db.scanTrace = db.scanTrace or {}
+    db.scanTrace.stage, db.scanTrace.t = stage, time()
+    for k, v in pairs(more or {}) do db.scanTrace[k] = v end
+end
+
 local VERSION_DAYS = 14 -- the price of a version nobody lists any more is kept this long
 local function Finish(found, rows, snaps, watch)
     local book = ns.PriceBook()
@@ -563,7 +571,8 @@ local function Finish(found, rows, snaps, watch)
         for key, v in pairs(e.versions or {}) do
             local old = had[key]
             -- (a price made by enough of them is not replaced by a few from such a scan)
-            if v.n >= ns.MIN_LIKE or not unknown or not old or old.n < ns.MIN_LIKE then
+            if v.n >= ns.MIN_LIKE or not unknown or not old or old.n < ns.MIN_LIKE
+                or now - (old.t or 0) > VERSION_DAYS * 86400 then
                 seen[key] = true
                 -- too few to set a price: kept only when they cost more than the rest (the saved file stays small)
                 if v.n >= ns.MIN_LIKE or v.p > e.p then versions[key] = { p = v.p, n = v.n, t = now } end
@@ -578,7 +587,6 @@ local function Finish(found, rows, snaps, watch)
             if not seen[key] and now - (v.t or 0) <= VERSION_DAYS * 86400 then versions[key] = v end
         end
         if book.versions or not partial then book.versions = versions end
-        if scan and scan.links then book.links = { n = scan.links, missed = scan.noLinks } end -- (to check a scan)
     end
     if count > 0 and not (scan and (scan.closed or scan.partial)) then book.shortRows = short and rows or nil end
     -- compare with the previous scan only when this one is complete: a cut-short scan (window closed while
@@ -597,6 +605,8 @@ local function Finish(found, rows, snaps, watch)
         end
         if ns.StopGlow then ns.StopGlow() end -- fresh prices: no more reminder
     end
+    Trace(short and "short" or count > 0 and "done" or "nothing", { rows = rows, partial = scan and scan.partial,
+        closed = scan and scan.closed, missed = scan and scan.missed, links = scan and scan.links, noLinks = scan and scan.noLinks })
     scan = nil
     if short then
         doneText = "List cut short"
@@ -738,8 +748,10 @@ reader:SetScript("OnUpdate", function(self, elapsed)
         s.i = last + 1
     end
     SetStatus(("Reading %d%%"):format(math.floor(s.i / s.n * 100)))
+    if s.i >= s.n and s.tries == 0 and not s.allRead then s.allRead = true Trace("links", { noLinks = #s.waiting }) end
     if s.i >= s.n and not s.linked and ReadLinksAgain(s, elapsed or 0, start) then
         s.linked, s.noLinks = true, #s.waiting
+        Trace("prices")
         for _, itemID in pairs(s.waiting.id) do
             local e = s.found[itemID]
             e.missed = (e.missed or 0) + 1
@@ -771,6 +783,7 @@ local function StartReading()
     if n <= 0 then Finish({}, 0) return end
     s.reading, s.n, s.i, s.found, s.missed = true, n, 0, {}, 0
     s.keys, s.links, s.tries = {}, 0, 0 -- keys: link -> its version (false: none)
+    Trace("reading", { rows = n })
     s.waiting = { id = {} } -- rows whose link hasn't come yet, and their items
     s.watch, s.snaps = WatchList(), {}
     SetStatus("Reading 0%")
@@ -829,10 +842,12 @@ events:SetScript("OnEvent", function(_, event)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         if ns.StopGlow then ns.StopGlow() end
         if scan and not scan.reading then
+            Trace("stopped", { rows = scan.count })
             scan = nil
             print("|cffd4a84bBags QoL|r: scan stopped, because the auction house was closed before the whole list arrived.")
         end
-        if scan and scan.reading then scan.closed = true end
+        -- (once every row is read, closing the window cuts nothing)
+        if scan and scan.reading and scan.i < scan.n then scan.closed = true end
     end
 end)
 events:RegisterEvent("AUCTION_HOUSE_SHOW")
@@ -904,6 +919,8 @@ function ns.StartScan()
         return
     end
     Store().lastScanCall = time() -- the 15 minutes start only when the request really went out
+    Store().scanTrace = nil
+    Trace("waiting", { start = time() })
     waiter:Show()
 end
 

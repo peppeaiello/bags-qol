@@ -3418,12 +3418,12 @@ do
 
     local function GoodToSell(bank)
         Head("Good time to sell")
-        local good, seen, anyAvg, anyNow, fresh = {}, {}, false, false, false
+        local good, seen, anyAvg, anyNow, fresh, versions = {}, {}, false, false, false, false
         for _, list in ipairs({ entries, bank }) do
             for _, e in ipairs(list) do
                 local id = e.info and e.verdict == "A" and not e.info.isBound and e.info.itemID
                 -- (the average would mix all the versions of an item)
-                if id and ns.Version(e.info.hyperlink) then id = nil end
+                if id and ns.Version(e.info.hyperlink) then id, versions = nil, true end
                 if id and not seen[id] then
                     seen[id] = true
                     local a = ns.AveragePrice(id)
@@ -3450,7 +3450,8 @@ do
         end
         if #good > MAX_GOOD then Row(("...and %d more"):format(#good - MAX_GOOD), "", GREY) end
         if #good == 0 then
-            if next(seen) == nil then Row("Nothing to auction right now.", "", GREY)
+            if next(seen) == nil and versions then Row("No average for gear \"of the...\".", "", GREY)
+            elseif next(seen) == nil then Row("Nothing to auction right now.", "", GREY)
             elseif not anyAvg then Row("Fills in after auction scans on 3 days.", "", GREY)
             elseif fresh and not anyNow then Row("None of them listed at the last scan.", "", GREY)
             elseif not anyNow then Row("Scan the auction house for today's prices.", "", GREY)
@@ -4170,13 +4171,14 @@ local function AddVerdictLines(tooltip)
         tooltip:AddDoubleLine(what .. when, txt, 0.6, 0.8, 1, 1, 1, 1)
     end
     if few then
-        tooltip:AddDoubleLine(gone and "Like this one: none listed now" or ("Like this one: %d listed"):format(few.n),
-            (gone and "last from " or "from ") .. ns.Money(few.p), 0.6, 0.8, 1, 1, 1, 1)
+        tooltip:AddDoubleLine(gone and "Like this one" or ("Like this one: %d listed"):format(few.n),
+            (gone and "last seen from " or "from ") .. ns.Money(few.p), 0.6, 0.8, 1, 1, 1, 1)
     end
     if price and price.n then
         if book.at and price.t and price.t < book.at then
             -- (u: the last scan couldn't tell the versions apart)
-            if not (version == "own" and book.items[id].u) then tooltip:AddLine("Not listed at the last scan.", 0.6, 0.8, 1) end
+            local all = book.items[id]
+            if not (version == "own" and all.u and (all.t or 0) >= book.at) then tooltip:AddLine("Not listed at the last scan.", 0.6, 0.8, 1) end
         else
             tooltip:AddDoubleLine("Listed at the last scan", BreakUpLargeNumbers and BreakUpLargeNumbers(price.n) or price.n, 0.6, 0.8, 1, 1, 1, 1)
         end
@@ -4397,7 +4399,7 @@ local function AddSellLines(tooltip)
         tooltip:AddDoubleLine("Disenchant (after cut)", "~" .. M(o.deNet), 0.8, 0.8, 0.8, 1, 1, 1)
     end
     if o.check then
-        tooltip:AddDoubleLine("Best: check the auction house", (o.checkGone and "none like it now, last from " or "few like it, from ")
+        tooltip:AddDoubleLine("Best: check the auction house", (o.checkGone and "one like it last seen from " or "few like it, from ")
             .. M(o.check.p), 0.25, 1, 0.25, 0.25, 1, 0.25)
     elseif o.best and BEST_TEXT[o.best] then
         local values = { S = o.vendor, A = o.ahNet, D = o.deNet }
