@@ -723,6 +723,9 @@ local OPTION_LIST = {
       tip = "On green and blue gear: what disenchanting gives, the vendor, auction and disenchant value, and which pays most." },
     { key = "hideCounts", invert = true, label = "Item counts of all your characters",
       tip = "Item tooltips show how many you have in your bags and bank, and on your other characters. A character is counted after it opens its bags (and its bank) once with Bags QoL." },
+    { head = "Updates" },
+    { key = "newsOff", account = true, invert = true, label = "Show what's new after an update",
+      tip = "The first time you log in after an update with something new, a small window shows it. One setting for all your characters. /qb new opens it at any time." },
 }
 
 -- Make Room: free slots at which it starts (0 = off); 3 until you change it
@@ -734,7 +737,8 @@ ns.RoomAt = RoomAt
 local switches = {}
 local function UpdateSwitches()
     for _, sw in ipairs(switches) do
-        local on = db and db[sw.key] and true or false
+        local store = sw.account and BagsQoLDB or not sw.account and db -- (account: one for all your characters)
+        local on = store and store[sw.key] and true or false
         if sw.invert then on = not on end
         if sw.count then
             local n = RoomAt()
@@ -812,6 +816,7 @@ local function Switch(opt)
         if opt.key == "hideOverlays" and ns.Layout then ns.Layout() end
         if opt.key == "roomAt" and ns.Refresh then ns.Refresh() end
         if opt.key == "roomAt" or opt.key == "hideBarCount" then ns.UpdateBarCount() end
+        if opt.key == "newsOff" then ns.UpdateNewsBox() end
     end
     if opt.count then
         local function Step(text, by, tip)
@@ -844,6 +849,9 @@ local function Switch(opt)
             local n = RoomAt()
             if n > 0 then db.roomLast = n end
             db.roomAt = n > 0 and 0 or db.roomLast or 3
+        elseif opt.account then
+            BagsQoLDB = BagsQoLDB or {}
+            BagsQoLDB[opt.key] = not BagsQoLDB[opt.key] or nil
         else
             db[opt.key] = not db[opt.key] or nil
         end
@@ -856,7 +864,7 @@ local function Switch(opt)
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    switches[#switches + 1] = { key = opt.key, invert = opt.invert, count = opt.count, fill = fill, label = label, value = value }
+    switches[#switches + 1] = { key = opt.key, invert = opt.invert, account = opt.account, count = opt.count, fill = fill, label = label, value = value }
 end
 
 for _, opt in ipairs(OPTION_LIST) do
@@ -3620,6 +3628,188 @@ do
     end
 end
 
+---------------------------------------------------------------------------
+-- What's new: opens by itself once for each new list, at the first login after the update.
+-- BagsQoLDB.news = the list you have seen, BagsQoLDB.newsOff = never open it by itself (for all your characters).
+-- At a release with something new: change version and lines here (at most 5, one short sentence each).
+-- A release with only fixes leaves the list as it is, and nothing opens.
+---------------------------------------------------------------------------
+ns.NEWS = {
+    version = "1.6.0",
+    { icon = "Spell_Holy_LayOnHands", title = "Drag to change a label",
+      text = "Drop an item onto a section: Keep, Quest, Auction, Disenchant or Sell." },
+    { icon = "Trade_Engineering", title = "Options beside your bags",
+      text = "A side panel, sorted into groups. It no longer covers your items." },
+    { icon = "INV_Misc_PocketWatch_01", title = "How old is the price?",
+      text = "The auction price in the tooltip says how long ago you scanned it." },
+    { icon = "INV_Misc_Bag_10", title = "Easier Make Room",
+      text = "Set the number of free slots with the - and + buttons in Options." },
+}
+
+do
+    local W, PADN, ICON_N = 440, 14, 34
+    local win, fill
+    local waiting -- it's time to show it, but you are fighting
+
+    local function Tex(parent, layer, sub)
+        local t = parent:CreateTexture(nil, layer, nil, sub)
+        t:SetTexture("Interface\\Buttons\\WHITE8X8")
+        return t
+    end
+    local function Icon(parent, size, name)
+        local t = parent:CreateTexture(nil, "ARTWORK")
+        t:SetSize(size, size)
+        t:SetTexture("Interface\\Icons\\" .. name)
+        t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        return t
+    end
+
+    local function Create()
+        win = CreateFrame("Frame", "BagsQoLNewsFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
+        win:Hide()
+        win:SetFrameStrata("DIALOG")
+        win:SetToplevel(true)
+        win:SetClampedToScreen(true)
+        win:SetMovable(true)
+        win:EnableMouse(true)
+        win:RegisterForDrag("LeftButton")
+        win:SetScript("OnDragStart", win.StartMoving)
+        win:SetScript("OnDragStop", win.StopMovingOrSizing)
+        win:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+        ns.PaintPanel(win, true)
+        tinsert(UISpecialFrames, "BagsQoLNewsFrame")
+
+        local band = Tex(win, "BACKGROUND", 1)
+        band:SetPoint("TOPLEFT", 1, -1)
+        band:SetPoint("TOPRIGHT", -1, -1)
+        band:SetHeight(54)
+        ns.PaintTexture(band, "hd", 0.95)
+        local line = Tex(win, "BORDER")
+        line:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
+        line:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
+        line:SetHeight(1)
+        ns.PaintTexture(line, "border", 0.6)
+        local bag = Icon(win, ICON_N, "INV_Misc_Bag_08")
+        bag:SetPoint("TOPLEFT", PADN, -11)
+        local title = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+        title:SetPoint("LEFT", bag, "RIGHT", 10, 0)
+        title:SetText("What's new in Bags QoL")
+        local version = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        version:SetPoint("LEFT", title, "RIGHT", 6, 0)
+        version:SetText(ns.NEWS.version)
+        ns.PaintText(version, "title")
+        local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
+        close:SetSize(24, 24)
+        close:SetPoint("TOPRIGHT", -5, -5)
+        close:SetScript("OnClick", function() win:Hide() end)
+
+        local y = 66
+        for _, n in ipairs(ns.NEWS) do
+            local row = Tex(win, "BORDER")
+            row:SetPoint("TOPLEFT", PADN, -y)
+            row:SetVertexColor(1, 1, 1, 0.05)
+            local mark = Tex(win, "ARTWORK")
+            mark:SetPoint("TOPLEFT", row)
+            mark:SetPoint("BOTTOMLEFT", row)
+            mark:SetWidth(2)
+            ns.PaintTexture(mark, "mark")
+            local icon = Icon(win, ICON_N, n.icon)
+            icon:SetPoint("LEFT", row, "LEFT", 10, 0)
+            local width = W - PADN * 2 - ICON_N - 30
+            local head = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            head:SetPoint("TOPLEFT", row, "TOPLEFT", ICON_N + 20, -9)
+            head:SetWidth(width)
+            head:SetJustifyH("LEFT")
+            head:SetText(n.title)
+            ns.PaintText(head, "title")
+            local text = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            text:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -4)
+            text:SetWidth(width)
+            text:SetJustifyH("LEFT")
+            text:SetText(n.text)
+            local h = math.max(ICON_N + 14, math.ceil(head:GetStringHeight() + text:GetStringHeight()) + 22)
+            row:SetSize(W - PADN * 2, h)
+            y = y + h + 8
+        end
+
+        -- "Don't show again": the same setting as in Options
+        local again = CreateFrame("Button", nil, win)
+        again:SetSize(140, 20)
+        again:SetPoint("TOPLEFT", PADN, -y - 5)
+        local box = Tex(again, "ARTWORK")
+        box:SetSize(12, 12)
+        box:SetPoint("LEFT")
+        ns.PaintTexture(box, "mark", 0.9)
+        local inner = Tex(again, "ARTWORK", 1)
+        inner:SetPoint("TOPLEFT", box, 1, -1)
+        inner:SetPoint("BOTTOMRIGHT", box, -1, 1)
+        ns.PaintTexture(inner, "bg")
+        fill = Tex(again, "ARTWORK", 2)
+        fill:SetPoint("TOPLEFT", box, 3, -3)
+        fill:SetPoint("BOTTOMRIGHT", box, -3, 3)
+        ns.PaintTexture(fill, "mark")
+        local label = again:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        label:SetPoint("LEFT", box, "RIGHT", 8, 0)
+        label:SetText("Don't show again")
+        again:SetScript("OnClick", function()
+            BagsQoLDB = BagsQoLDB or {}
+            BagsQoLDB.newsOff = not BagsQoLDB.newsOff or nil
+            PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
+            ns.UpdateNewsBox()
+            UpdateSwitches()
+        end)
+        again:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("Don't show again", 1, 1, 1)
+            GameTooltip:AddLine("This window won't open by itself after the next updates. You can turn it on again in Options; /qb new opens it at any time.", 0.8, 0.8, 0.8, true)
+            GameTooltip:Show()
+        end)
+        again:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+        local open = FlatButton(win, "Open bags", 110)
+        open:SetHeight(24)
+        open:SetPoint("TOPRIGHT", -PADN, -y - 3)
+        open:SetScript("OnClick", function()
+            win:Hide()
+            if not f:IsShown() then OpenAllBags() end
+        end)
+        win:SetSize(W, y + 27 + PADN)
+    end
+
+    function ns.UpdateNewsBox()
+        if fill then fill:SetShown(BagsQoLDB and BagsQoLDB.newsOff and true or false) end
+    end
+
+    function ns.ToggleNews()
+        if not win then Create() end
+        ns.UpdateNewsBox()
+        win:SetShown(not win:IsShown())
+    end
+
+    -- fresh: the addon was never here before, so everything is new and there is nothing to show
+    function ns.NewsLoaded(fresh)
+        BagsQoLDB = BagsQoLDB or {}
+        if fresh then BagsQoLDB.news = ns.NEWS.version end
+    end
+
+    function ns.NewsAtLogin()
+        if BagsQoLDB.newsOff or BagsQoLDB.news == ns.NEWS.version then return end
+        if InCombatLockdown() then
+            if not waiting then
+                waiting = CreateFrame("Frame")
+                waiting:SetScript("OnEvent", function(self)
+                    self:UnregisterAllEvents()
+                    ns.NewsAtLogin()
+                end)
+            end
+            waiting:RegisterEvent("PLAYER_REGEN_ENABLED")
+            return
+        end
+        BagsQoLDB.news = ns.NEWS.version
+        if not (win and win:IsShown()) then ns.ToggleNews() end
+    end
+end
+
 -- Light updates that don't need a new scan
 local function ForEachShownButton(fn)
     for _, list in pairs(buttons) do
@@ -4486,6 +4676,7 @@ end
 events:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" then
         if arg1 == ADDON then
+            ns.NewsLoaded(BagsQoLDB == nil and BagsQoLCharDB == nil) -- (before anything is created)
             BagsQoLCharDB = BagsQoLCharDB or {}
             db = BagsQoLCharDB
             db.manual = db.manual or {}
@@ -4502,6 +4693,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         HideBlizzardBags()
         HideBlizzardBank(not db.blizzBank)
         ns.WatchBis()
+        C_Timer.After(4, ns.NewsAtLogin)
         -- your bags, for your other characters to see (once the game has loaded them)
         C_Timer.After(5, function()
             pcall(ns.PriceBook) -- (first: it brings together what older versions saved under other names)
@@ -4676,6 +4868,8 @@ SlashCmdList.BAGSQOL = function(msg)
         ns.ToggleOverview()
     elseif msg == "look" then
         ns.ToggleAppearance()
+    elseif msg == "new" or msg == "news" then
+        ns.ToggleNews()
     elseif msg == "bankinfo" then
         -- what this client calls the bank's containers (to check the bank works here)
         local parts = {}
@@ -4688,7 +4882,7 @@ SlashCmdList.BAGSQOL = function(msg)
             table.concat(parts, " "), USES_TABS and "yes" or "no", atBank and "yes" or "no",
             saved and (#(saved.slots or {}) .. " items, " .. Ago(saved.t)) or "none"))
     elseif msg == "help" then
-        print("|cffd4a84bBags QoL|r: /qb opens the bags, /qb bank opens the bank, /qb overview shows what your things are worth, /qb look changes theme, colors and opacity, /qb reset moves the windows back, /qb clear removes the labels you set by hand, /qb perf measures what is slow.")
+        print("|cffd4a84bBags QoL|r: /qb opens the bags, /qb bank opens the bank, /qb overview shows what your things are worth, /qb look changes theme, colors and opacity, /qb new shows what's new, /qb reset moves the windows back, /qb clear removes the labels you set by hand, /qb perf measures what is slow.")
     else
         if f:IsShown() then CloseAllBags() else OpenAllBags() end -- through the game, so B stays in step
     end

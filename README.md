@@ -61,11 +61,13 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 
 ### Other
 - **Loot everything at once**, with or without Shift (optional).
+- **What's new**: after an update with something new, a small window shows it once (optional).
 - Every extra can be turned off in the options.
 
 ## Commands
 - `/qb` or `/bagsqol` opens and closes the bags
 - `/qb bank` opens the bank
+- `/qb new` shows what is new in this version
 - `/qb room <number>` sets when Make Room starts (0 turns it off)
 - `/qb reset` moves the windows back
 - `/qb clear` removes the labels you set by hand

@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- New: after an update with something new, a small window shows what's new, once. "Don't show again" (or Options) turns it off for all your characters, and /qb new opens it at any time.
+
 ## 1.6.0
 - New: drag an item onto a section to change its label, Quest included. While you hold it, the sections light up and all five labels show at the bottom of the window. The item stays in its slot; only its label changes.
 - Alt+click now puts a label you chose back to automatic, or makes an automatic item always Keep.
