@@ -711,7 +711,7 @@ local OPTION_LIST = {
     { key = "keepOneGroup", invert = true, label = "Split Keep into groups",
       tip = "Keep is shown as Gear, Consumables, Materials and Other, each with its own +/-. Turn it off for one Keep section." },
     { key = "roomAt", count = true, label = "Make Room at",
-      tip = "When your bags have this many free slots or fewer, quest items whose quests are over for you and then the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Change the number with - and +; click the name to turn it off or on." },
+      tip = "When your bags have this many free slots or fewer, quest items whose quests are over for you and that nobody pays for, then the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Change the number with - and +; click the name to turn it off or on." },
     { key = "hideBarCount", invert = true, label = "Free slots on the bag bar",
       tip = "The backpack button of the game's bag bar shows your free slots out of all of them, for example 5/89 (special bags and the keyring don't count). Orange at the Make Room limit, red when your bags are full. It replaces the game's own number there." },
     { key = "blizzBank", invert = true, label = "Use Bags QoL for the bank",
@@ -1359,6 +1359,9 @@ local function Judge(e, info, isQuest, questID, otherChar)
     -- a quest item whose quests are all over for you (Make Room offers it first)
     e.canDestroy = (not e.manual and not e.otherChar and e.verdict == "Q" and type(e.reason) == "string"
         and e.reason:find("^Can destroy")) and true or nil
+    -- the same, but worth selling: never offered for destroying
+    e.canSell = (not e.manual and not e.otherChar and e.verdict == "Q" and type(e.reason) == "string"
+        and e.reason:find("^Can sell")) and true or nil
     e.name = ns.GetInfo(info.hyperlink or info.itemID) or ""
     e.quality = info.quality or 1
     local GetInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
@@ -1430,7 +1433,7 @@ for bag = 0, NUM_BAGS do BAG_IDS[#BAG_IDS + 1] = bag end
 function ns.JudgeKey(e, info, otherChar)
     Judge(e, info, false, nil, otherChar)
     e.verdict, e.reason, e.value = "K", "On your keyring: always kept.", 0
-    e.manual, e.canDestroy, e.liq, e.upgrade = nil, nil, nil, nil
+    e.manual, e.canDestroy, e.canSell, e.liq, e.upgrade = nil, nil, nil, nil, nil
 end
 
 function ns.HasKeys()
@@ -1639,6 +1642,7 @@ end
 -- Make Room: when the bags are almost full, the cheapest items in Sell are numbered 1, 2, 3
 -- (the same items Sell all would sell: never Keep, Quest, Auction or Disenchant, never blue
 -- or better unless you marked it Sell yourself), after the quest items whose quests are all over
+-- and that nobody pays for
 ---------------------------------------------------------------------------
 local function RoomList()
     local list = {}
@@ -3337,7 +3341,7 @@ do
     local function QuestItems()
         Head("Quest items in your bags")
         local n = { log = 0, open = 0, other = 0, done = 0, unknown = 0 }
-        local over, loading, noDB, any = {}, nil, nil, false
+        local over, sell, sellValue, loading, noDB, any = {}, 0, 0, nil, nil, false
         for _, e in ipairs(entries) do
             if e.info and e.verdict == "Q" then
                 any = true
@@ -3345,6 +3349,8 @@ do
                 loading, noDB = loading or a.loading, noDB or a.noDB
                 if e.canDestroy then
                     over[#over + 1] = e
+                elseif e.canSell then
+                    sell, sellValue = sell + 1, sellValue + (e.value or 0)
                 elseif e.manual then
                     n.yours = (n.yours or 0) + 1
                 elseif a.reason and a.reason:find("^Keep") then
@@ -3369,6 +3375,7 @@ do
         if n.unknown > 0 then Row((loading or noDB) and "Quest not known yet" or "No quest known", n.unknown) end
         if loading then Row("Reading Questie's quests...", "", GREY)
         elseif noDB then Row("Install Questie to know more about them.", "", GREY) end
+        if sell > 0 then Row("Can sell: no quest needs them " .. Items(sell), ns.Money(sellValue), nil, GREEN) end
         if #over > 0 then
             Row("Can destroy: no quest needs them", #over, nil, GREEN)
             y = y + 2
@@ -4125,7 +4132,7 @@ local function AddVerdictLines(tooltip)
     local id = e.info and e.info.itemID
     local book = id and ns.PriceBook and ns.PriceBook()
     local price = book and book.items[id]
-    -- the lowest buyout found by your scans (each, and for the whole stack), on every label, Keep included
+    -- the auction price found by your scans (each, and for the whole stack), on every label, Keep included
     if price and tonumber(price.p) and price.p > 0 then
         local n = e.info.stackCount or 1
         local txt = ns.Money(price.p) .. " each"
@@ -4286,7 +4293,7 @@ function ns.DisenchantSummary(tooltip, list)
     for _, e in ipairs(list or {}) do
         local info = e.info
         local o = info and ns.SellOptions and ns.SellOptions(info.hyperlink, info.isBound)
-        if o and o.rows and o.de then -- (o.de only when your Enchanting is high enough)
+        if o and o.rows and o.de then -- (o.de only with Enchanting and prices for its materials)
             items = items + 1
             total = total + o.de
             for _, r in ipairs(o.rows) do
@@ -4304,7 +4311,7 @@ function ns.DisenchantSummary(tooltip, list)
         or ("Disenchanting these %d items gives about"):format(items), 0.70, 0.45, 1)
     local skipped = #(list or {}) - items
     if skipped > 0 then
-        tooltip:AddLine(("(%d more can't be disenchanted with your Enchanting skill)"):format(skipped), 0.6, 0.6, 0.6)
+        tooltip:AddLine(("(%d more can't be estimated)"):format(skipped), 0.6, 0.6, 0.6)
     end
     table.sort(order, function(a, b) return a.n > b.n end)
     for _, m in ipairs(order) do
@@ -4334,18 +4341,14 @@ local function AddSellLines(tooltip)
     BeginSection(tooltip)
     -- disenchant materials
     if o.rows then
-        if o.skill < o.needSkill then
-            tooltip:AddLine(("Disenchant: needs Enchanting %d (you have %d)"):format(o.needSkill, o.skill), 0.6, 0.6, 0.6)
-        else
-            tooltip:AddLine("Disenchant gives", 0.70, 0.45, 1)
-            for _, r in ipairs(o.rows) do
-                local count = r.count == math.floor(r.count) and tostring(r.count) or ("~" .. r.count)
-                -- icon, count, name (chance)
-                local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(r.id)
-                local pic = icon and ("|T" .. icon .. ":14:14:0:0:64:64:5:59:5:59|t ") or ""
-                tooltip:AddDoubleLine(("  %s%s %s (%d%%)"):format(pic, count, MatName(r.id), math.floor(r.chance * 100 + 0.5)),
-                    r.price and (M(r.price) .. " each") or "no price", 0.85, 0.85, 0.85, 1, 1, 1)
-            end
+        tooltip:AddLine("Disenchant gives", 0.70, 0.45, 1)
+        for _, r in ipairs(o.rows) do
+            local count = r.count == math.floor(r.count) and tostring(r.count) or ("~" .. r.count)
+            -- icon, count, name (chance)
+            local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(r.id)
+            local pic = icon and ("|T" .. icon .. ":14:14:0:0:64:64:5:59:5:59|t ") or ""
+            tooltip:AddDoubleLine(("  %s%s %s (%d%%)"):format(pic, count, MatName(r.id), math.floor(r.chance * 100 + 0.5)),
+                r.price and (M(r.price) .. " each") or "no price", 0.85, 0.85, 0.85, 1, 1, 1)
         end
     end
     -- the three choices, per item
@@ -4357,7 +4360,7 @@ local function AddSellLines(tooltip)
         tooltip:AddDoubleLine("Auction (after cut)", o.ahNet and ("~" .. M(o.ahNet)) or "no price", 0.8, 0.8, 0.8, 1, 1, 1)
     end
     if o.deNet then
-        tooltip:AddDoubleLine("Disenchant", "~" .. M(o.deNet), 0.8, 0.8, 0.8, 1, 1, 1)
+        tooltip:AddDoubleLine("Disenchant (after cut)", "~" .. M(o.deNet), 0.8, 0.8, 0.8, 1, 1, 1)
     end
     if o.best and BEST_TEXT[o.best] then
         local values = { S = o.vendor, A = o.ahNet, D = o.deNet }
@@ -4366,7 +4369,7 @@ local function AddSellLines(tooltip)
             if k ~= o.best and v and v > second then second = v end
         end
         local gain = bestV - second
-        tooltip:AddDoubleLine("Best: " .. BEST_TEXT[o.best], gain > 0 and ("+" .. M(gain)) or "", 0.25, 1, 0.25, 0.25, 1, 0.25)
+        tooltip:AddDoubleLine("Best: " .. BEST_TEXT[o.best], gain > 0 and ("+" .. M(gain)) or (gain < 0 and "the rest pays little more" or ""), 0.25, 1, 0.25, 0.25, 1, 0.25)
     elseif not (ns.HasPrices and ns.HasPrices()) then
         tooltip:AddLine("Scan the auction house to compare prices.", 0.6, 0.6, 0.6)
     end

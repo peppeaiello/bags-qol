@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Disenchant: any Enchanting skill can disenchant any item on WoW Forever, so higher items are no longer left to Sell or Auction. Green items of item level 21 to 40 now count 1 to 2 essences, the auction cut is taken from the materials, and Disenchant is advised only when it pays at least 50 copper more.
+- Auction prices: a few pieces listed for next to nothing no longer hide the real price: the cheapest 5% of what is listed is skipped. The price history starts again from your last scan, so the change doesn't look like a jump. Scan once to get the new prices.
+- Quest items whose quests are over now say "Can sell" instead of "Can destroy" when the auction house or a vendor pays for them. They stay in Quest and Make Room never offers to destroy them.
+- Recipes you already know, and ammo and quivers your class doesn't use, are no longer always kept: they go to whoever pays more.
 - New: after an update with something new, a small window shows what's new, once. "Don't show again" (or Options) turns it off for all your characters, and /qb new opens it at any time.
 
 ## 1.6.0

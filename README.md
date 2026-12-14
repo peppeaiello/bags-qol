@@ -19,12 +19,12 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **New items glow** until you hover them.
 - **Item level on weapons and armor**, and **BoE** on items that bind on equip and are not bound yet (optional).
 - **Upgrade arrows** from **Forever Leveling BiS**, when it is installed and its **Bag upgrades** setting is on: green for an upgrade now, blue for later, gold for level 60. Those items are always kept. Without it there are no arrows.
-- **Make Room**: when your bags are almost full, quest items you no longer need and then the cheapest items in Sell get the numbers **1, 2, 3**, and the **Make room** button destroys number 1 to free a slot. It always asks first, one item per click. The free-slot count turns orange, then red when your bags are full. Set when it starts in the options or with `/qb room <number>`.
+- **Make Room**: when your bags are almost full, quest items you no longer need and that nobody pays for, then the cheapest items in Sell get the numbers **1, 2, 3**, and the **Make room** button destroys number 1 to free a slot. It always asks first, one item per click. The free-slot count turns orange, then red when your bags are full. Set when it starts in the options or with `/qb room <number>`.
 - **Drag an item onto a section** (Keep, Quest, Auction, Disenchant or Sell) to choose its label yourself. While you hold it, the sections light up and all five labels show at the bottom of the window. **Alt+click** puts it back to automatic, or makes an automatic item always Keep.
 
 ### Quest items
 - **Which quest each quest item is for**, in its tooltip, and where you are with it: **in your log** (with your progress), **done**, **not taken** (with the level), for **another class or race**, or **repeatable**. The other faction's quests are never shown.
-- A clear label in the Quest section: **Keep: quest in your log**, **Can destroy: its quests are done**, **Can destroy: no quest for your faction uses it** or **Not for you**.
+- A clear label in the Quest section: **Keep: quest in your log**, **Can destroy: its quests are done**, **Can destroy: no quest for your faction uses it**, **Can sell** when its quests are over but the auction house or a vendor pays for it, or **Not for you**.
 - Items that **start a quest** always go to Quest, with the quest and whether you took it.
 - **Materials quests ask for** (cloth, hides, fangs...) list those quests in their tooltip, and are **kept** while a quest in your log needs them, so Sell all leaves them alone.
 - Nothing is ever sold or destroyed by itself: Bags QoL only tells you.
@@ -37,7 +37,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **Vendor vs auction vs disenchant** in the tooltip of green and blue gear: what disenchanting gives, what each option pays, and which one **pays most**.
 - **Vendor price of one and of the whole stack**, and a clear note on soulbound items that can't go on the auction house.
 - All Bags QoL lines sit together in the item tooltip, under a gold **Bags QoL** title.
-- **Price trend**: how the lowest price moved in the last 8, 12 and 24 hours, and how many are listed.
+- **Price trend**: how the price moved in the last 8, 12 and 24 hours, and how many are listed.
 - **Sold or expired**: an estimate of how well an item sells, from one scan to the next.
 - **Does it really sell?** Items in the Auction section get a dot from your scans: **green** sells fast, **yellow** slowly, **red** hardly ever.
 - **Old prices reminder**: when your last scan is more than 3 days old, the auction house reminds you and the Scan tab glows.

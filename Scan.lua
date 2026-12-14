@@ -107,6 +107,39 @@ local function RenameMe(db, oldRealm)
     if chars[key] then chars[key].realm = ns.Realm() end
 end
 
+-- The price of an item, from all its auctions: the cheapest ones, up to 5% of the units listed, are skipped,
+-- so one or two pieces thrown in for a few coppers don't hide what it really sells for (with fewer than
+-- 20 units listed it's simply the lowest). units: { [copper each] = how many }, n: units in all.
+local SKIP_SHARE = 0.05
+local function MarketPrice(units, n)
+    local prices = {}
+    for p in pairs(units) do prices[#prices + 1] = p end
+    table.sort(prices)
+    local seen = 0
+    for _, p in ipairs(prices) do
+        seen = seen + units[p]
+        if seen > n * SKIP_SHARE then return p end
+    end
+    return prices[#prices]
+end
+
+-- the same from a saved list of auctions: { ["stack:buyout"] = how many } -> price, units listed
+local function SnapPrice(snap)
+    local units, n = {}, 0
+    for k, many in pairs(snap) do
+        local count, buyout = k:match("^(%d+):(%d+)$")
+        count, buyout = tonumber(count), tonumber(buyout)
+        if count and count > 0 then
+            local p = math.floor(buyout / count + 0.5)
+            units[p] = (units[p] or 0) + count * many
+            n = n + count * many
+        end
+    end
+    if n > 0 then return MarketPrice(units, n), n end
+    return nil, 0
+end
+ns.MarketPrice, ns.SnapPrice = MarketPrice, SnapPrice
+
 -- This server and faction's prices: { at = time of the last scan, items = { [itemID] = { p = copper each, n = listed, t = time } } }
 function ns.PriceBook()
     local db = Store()
@@ -255,11 +288,15 @@ function JoinServerBooks(db, from, to)
                             for _, h in ipairs(w.hist) do AddDayPrice(w, h.t, h.p) end
                         end
                     end
-                    for _, h in ipairs(a.hist) do table.insert(b.hist, h) end
-                    table.sort(b.hist, function(x, y) return (x.t or 0) < (y.t or 0) end)
-                    for day, d in pairs(a.days) do
-                        local have = b.days[day]
-                        if have then have.s, have.n = have.s + d.s, have.n + d.n else b.days[day] = d end
+                    if a.v == b.v then
+                        for _, h in ipairs(a.hist) do table.insert(b.hist, h) end
+                        table.sort(b.hist, function(x, y) return (x.t or 0) < (y.t or 0) end)
+                        for day, d in pairs(a.days) do
+                            local have = b.days[day]
+                            if have then have.s, have.n = have.s + d.s, have.n + d.n else b.days[day] = d end
+                        end
+                    elseif a.v == 2 then -- (prices counted in two ways, see CompareSales: only the new way is kept)
+                        b.v, b.hist, b.days = a.v, a.hist, a.days
                     end
                     if LogCover(a) > LogCover(b) then b.log = a.log end
                     if (a.at or 0) > (b.at or 0) then b.at, b.snap = a.at, a.snap end
@@ -276,8 +313,18 @@ local function CompareSales(snaps, watch, found)
     for id in pairs(watch) do
         local w = sales[id]
         if w then
-            -- price history: lowest price and quantity listed at each complete scan
+            -- price history: price and quantity listed at each complete scan
             local f = found and found[id]
+            -- up to 1.6.0 it held the very lowest price: start again from the last scan's auctions, or the
+            -- new way of counting would look like a jump in price
+            if w.v ~= 2 then
+                w.v, w.hist, w.days = 2, {}, {}
+                if w.snap and w.at then
+                    local p, n = SnapPrice(w.snap)
+                    w.hist[1] = { t = w.at, p = p, n = n }
+                    AddDayPrice(w, w.at, p)
+                end
+            end
             w.hist = w.hist or {}
             if not w.days then
                 w.days = {}
@@ -360,7 +407,7 @@ function ns.SoldOrExpired(itemID)
     return { gone = gone, days = math.max(0, (time() - first) / 86400), scans = #w.log }
 end
 
--- The average of the lowest price on the days before the latest scan's (every day counts the same):
+-- The average of the price on the days before the latest scan's (every day counts the same):
 -- { avg, days, fresh = the latest scan is less than a day old, pct = how far today's price is from it, nil when the latest scan is over a day old or
 -- found none listed }, or nil when there aren't enough days yet.
 function ns.AveragePrice(itemID)
@@ -545,7 +592,7 @@ local function ReadRows(s, from, to)
         local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = GetRow(i)
         if not itemID then s.missed = s.missed + 1 end
         if itemID and buyout and buyout > 0 and count and count > 0 then
-            local unit = buyout / count
+            local unit = math.floor(buyout / count + 0.5)
             if s.watch[itemID] then
                 local snap = s.snaps[itemID]
                 if not snap then snap = {}; s.snaps[itemID] = snap end
@@ -554,11 +601,11 @@ local function ReadRows(s, from, to)
             end
             local e = found[itemID]
             if not e then
-                found[itemID] = { p = unit, n = count }
-            else
-                if unit < e.p then e.p = unit end
-                e.n = e.n + count
+                e = { n = 0, units = {} }
+                found[itemID] = e
             end
+            e.n = e.n + count
+            e.units[unit] = (e.units[unit] or 0) + count
         end
     end
 end
@@ -586,10 +633,15 @@ reader:SetScript("OnUpdate", function(self)
         s.i = last + 1
     end
     SetStatus(("Reading %d%%"):format(math.floor(s.i / s.n * 100)))
-    if s.i >= s.n then
+    -- then each item's price, a few milliseconds per frame too
+    while s.i >= s.n and not s.priced and debugprofilestop() - start < BUDGET_MS do
+        local id, e = next(s.found, s.lastPriced)
+        s.lastPriced = id
+        if id then e.p, e.units = MarketPrice(e.units, e.n), nil else s.priced = true end
+    end
+    if s.priced then
         self:Hide()
         if s.missed > s.n * 0.05 then s.partial = true end -- rows the game didn't give
-        for _, e in pairs(s.found) do e.p = math.floor(e.p + 0.5) end
         Finish(s.found, s.n, s.snaps, s.watch)
     end
 end)
@@ -812,7 +864,7 @@ function ns.MakeScanButton()
         button:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText("Bags QoL: Scan", 1, 1, 1)
-            GameTooltip:AddLine("Reads the whole auction house at once: the lowest price of every item and how many are listed. It takes about a minute: keep the auction house open until it says Done.", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine("Reads the whole auction house at once: the price of every item and how many are listed. It takes about a minute: keep the auction house open until it says Done.", 0.8, 0.8, 0.8, true)
             GameTooltip:AddLine("The game allows it about once every 15 minutes.", 0.8, 0.8, 0.8, true)
             local book = ns.PriceBook()
             GameTooltip:AddLine(" ")

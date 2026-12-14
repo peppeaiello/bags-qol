@@ -102,6 +102,8 @@ local DYES = {
     [2604] = true, [2605] = true, [4340] = true, [4341] = true, [4342] = true, [6260] = true,
     [6261] = true, [10290] = true, [2324] = true, [2325] = true, [4289] = true, [8150] = true,
 }
+-- Classes that shoot arrows and bullets (for the others ammo and quivers go by price)
+local AMMO_CLASSES = { HUNTER = true, WARRIOR = true, ROGUE = true }
 -- Consumable subclasses you use yourself: 1 potion, 2 elixir, 3 flask, 4 scroll,
 -- 5 food and drink, 6 weapon stones and oils, 7 bandage
 local USEFUL_CONSUMABLE = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [6] = true, [7] = true }
@@ -113,26 +115,28 @@ local COOKING_MIN = 25
 
 ---------------------------------------------------------------------------
 -- Disenchanting: what an item gives, by item level (classic table)
--- { max item level, dust, dust count, essence, essence count, shard, skill needed }
+-- { max item level, dust, dust count, essence, essence count, shard }
+-- (on WoW Forever any Enchanting skill disenchants any item, as in the original game)
 ---------------------------------------------------------------------------
 local DE_BANDS = {
-    { 15, 10940, 1.5, 10938, 1.5, 10978, 1 },
-    { 20, 10940, 2.5, 10939, 1.5, 10978, 1 },
-    { 25, 10940, 5.0, 10998, 1.0, 10978, 25 },
-    { 30, 11083, 1.5, 11082, 1.0, 11084, 50 },
-    { 35, 11083, 3.5, 11134, 1.0, 11138, 75 },
-    { 40, 11137, 1.5, 11135, 1.0, 11139, 100 },
-    { 45, 11137, 3.5, 11174, 1.5, 11177, 125 },
-    { 50, 11176, 1.5, 11175, 1.5, 11178, 150 },
-    { 55, 11176, 3.5, 16202, 1.5, 14343, 175 },
-    { 60, 16204, 1.5, 16203, 1.5, 14344, 200 },
-    { 999, 16204, 3.5, 16203, 2.5, 14344, 225 },
+    { 15, 10940, 1.5, 10938, 1.5, 10978 },
+    { 20, 10940, 2.5, 10939, 1.5, 10978 },
+    { 25, 10940, 5.0, 10998, 1.5, 10978 },
+    { 30, 11083, 1.5, 11082, 1.5, 11084 },
+    { 35, 11083, 3.5, 11134, 1.5, 11138 },
+    { 40, 11137, 1.5, 11135, 1.5, 11139 },
+    { 45, 11137, 3.5, 11174, 1.5, 11177 },
+    { 50, 11176, 1.5, 11175, 1.5, 11178 },
+    { 55, 11176, 3.5, 16202, 1.5, 14343 },
+    { 60, 16204, 1.5, 16203, 1.5, 14344 },
+    { 999, 16204, 3.5, 16203, 2.5, 14344 },
 }
 
 ---------------------------------------------------------------------------
 -- Context, read once per refresh
 ---------------------------------------------------------------------------
 local ctx = {}
+local knownRecipe = {} -- recipe -> do you know it already? (KnowsRecipe); the "no" answers are asked again with the context
 
 -- Your professions and their skill. Tries the modern API, then the classic one,
 -- (Bags QoL saves them per character, so your other characters know them too).
@@ -219,6 +223,7 @@ function ns.BeginScan(force)
     ctx.level = UnitLevel("player")
     if not force and contextAt and GetTime() - contextAt < CONTEXT_SECONDS then return end
     contextAt = GetTime()
+    for id, known in pairs(knownRecipe) do if not known then knownRecipe[id] = nil end end
     ctx.skills = ReadSkills()
     if next(ctx.skills) then ns.SaveMe(ctx.skills) end
     -- right after login the game may not know your faction yet: then read the prices again next time
@@ -264,13 +269,12 @@ function ns.AuctionPrice(itemID)
 end
 
 local function DisenchantValue(quality, itemLevel, classID)
-    local skill = ctx.skills["Enchanting"]
-    if not skill or not itemLevel then return nil end
+    if not ctx.skills["Enchanting"] or not itemLevel then return nil end
     local band
     for _, b in ipairs(DE_BANDS) do
         if itemLevel <= b[1] then band = b break end
     end
-    if not band or skill < band[7] then return nil end
+    if not band then return nil end
     local dust = (ns.AuctionPrice(band[2]) or 0) * band[3]
     local ess = (ns.AuctionPrice(band[4]) or 0) * band[5]
     local shard = ns.AuctionPrice(band[6]) or 0
@@ -285,10 +289,10 @@ local function DisenchantValue(quality, itemLevel, classID)
     if value > 0 then return value end
 end
 
--- Who can use these materials or this recipe: "you", an alt's name, or nil
-local function ProfessionUser(profs, cloth)
+-- Who can use these materials or this recipe: "you", an alt's name, or nil (notMe: only your alts)
+local function ProfessionUser(profs, cloth, notMe)
     for _, prof in ipairs(profs) do
-        local skill = ctx.skills[prof]
+        local skill = not notMe and ctx.skills[prof]
         if skill and (not cloth or cloth <= skill + REACH) then
             if prof ~= "Cooking" or skill >= COOKING_MIN then return "you", prof end
         end
@@ -301,6 +305,21 @@ local function ProfessionUser(profs, cloth)
             end
         end
     end
+end
+
+-- Do you already know what this recipe teaches? (the game says so in the recipe's tooltip)
+local function KnowsRecipe(itemID)
+    if knownRecipe[itemID] == nil then
+        local known = false
+        if C_TooltipInfo and C_TooltipInfo.GetItemByID and ITEM_SPELL_KNOWN then
+            local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
+            for _, line in ipairs(ok and type(data) == "table" and data.lines or {}) do
+                if line.leftText == ITEM_SPELL_KNOWN then known = true break end
+            end
+        end
+        knownRecipe[itemID] = known
+    end
+    return knownRecipe[itemID]
 end
 
 -- Our own money text: the game's GetCoinTextureString fails on this client
@@ -337,9 +356,10 @@ local function BestPrice(itemID, vendor, count, de, bound)
         end
     end
     if de then
-        local deNet = de / 1.15
+        -- (the materials are sold at the auction house: the same cut; and it must pay clearly more)
+        local deNet = de * AUCTION_FACTOR
         local compare = best == "A" and ah * AUCTION_FACTOR or vendor
-        if deNet > compare then
+        if deNet - compare >= AUCTION_MIN_GAIN then
             best, bestValue = "D", de
             reason = ("Disenchanting gives about %s in materials, more than selling it."):format(Money(de))
         end
@@ -356,7 +376,7 @@ end
 ---------------------------------------------------------------------------
 -- For the tooltip: vendor, auction and disenchant side by side, for green and blue gear.
 -- Returns nil for anything else. { vendor, ah, ahNet, de, deNet, best, rows = { {id, count, chance, price} },
--- needSkill, skill, bound }
+-- bound }
 ---------------------------------------------------------------------------
 function ns.SellOptions(link, bound)
     if not link then return nil end
@@ -375,9 +395,7 @@ function ns.SellOptions(link, bound)
     for _, b in ipairs(DE_BANDS) do
         if itemLevel <= b[1] then band = b break end
     end
-    local skill = ctx.skills and ctx.skills["Enchanting"]
-    if band and skill then
-        out.skill, out.needSkill = skill, band[7]
+    if band and ctx.skills and ctx.skills["Enchanting"] then
         local dustP, essP, shardP
         if quality == 3 then dustP, essP, shardP = 0, 0, 1
         elseif classID == 2 then dustP, essP, shardP = 0.20, 0.75, 0.05
@@ -386,10 +404,8 @@ function ns.SellOptions(link, bound)
         if dustP > 0 then table.insert(out.rows, { id = band[2], count = band[3], chance = dustP, price = ns.AuctionPrice(band[2]) }) end
         if essP > 0 then table.insert(out.rows, { id = band[4], count = band[5], chance = essP, price = ns.AuctionPrice(band[4]) }) end
         table.insert(out.rows, { id = band[6], count = 1, chance = shardP, price = ns.AuctionPrice(band[6]) })
-        if skill >= band[7] then
-            out.de = DisenchantValue(quality, itemLevel, classID)
-            out.deNet = out.de and out.de / 1.15 or nil
-        end
+        out.de = DisenchantValue(quality, itemLevel, classID)
+        out.deNet = out.de and out.de * AUCTION_FACTOR or nil
     end
     if ns.HasPrices() and itemID then
         out.best = BestPrice(itemID, out.vendor, 1, out.de, bound)
@@ -441,6 +457,16 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
         if bis and ns.BIS_REASON[bis] and advice and type(advice.reason) == "string"
             and advice.reason:find("^Can destroy") then
             return "K", ns.BIS_REASON[bis], 0
+        end
+        -- its quests are over, but someone pays for it: sell it rather than destroy it
+        if advice and type(advice.reason) == "string" and advice.reason:find("^Can destroy") then
+            local v, value, how = BestPrice(itemID, vendor, count, nil, bound)
+            if not ns.HasPrices() and vendor > 0 then -- (no scan yet: a vendor pays all the same)
+                v, value, how = "S", vendor * count, "Sells to a vendor for " .. Money(vendor * count) .. "."
+            end
+            if v ~= "K" and value >= AUCTION_MIN_GAIN then
+                return "Q", advice.reason:gsub("^Can destroy", "Can sell", 1) .. " " .. how, value
+            end
         end
         local why = advice and advice.reason
             or (startsQuest and "Starts a quest.")
@@ -558,8 +584,14 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
         local prof = RECIPE_PROFESSION[subclassID]
         if prof then
             local who = ProfessionUser({ prof })
+            local known = who == "you" and KnowsRecipe(itemID)
+            if known then who = not bound and ProfessionUser({ prof }, nil, true) or nil end
             if who == "you" then return "K", "Recipe for your " .. prof .. ".", 0 end
             if who then return "K", ("Recipe for %s's %s: mail it."):format(who, prof), 0 end
+            if known then
+                local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
+                return v, "You already know it. " .. why, value
+            end
         end
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
         return v, "None of your characters can learn it. " .. why, value
@@ -575,6 +607,12 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
         end
         if info.isBound then return "K", "Soulbound: it can't go on the auction house.", 0 end
         return "K", "No auction price: kept.", 0
+    end
+
+    -- Ammo and quivers: by price when your class doesn't shoot
+    if (classID == 6 or classID == 11) and not otherChar and not AMMO_CLASSES[ctx.class] then
+        local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
+        return v, "Your class doesn't use it. " .. why, value
     end
 
     -- Bags, ammo, reagents, keys: keep
