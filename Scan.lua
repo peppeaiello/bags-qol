@@ -546,12 +546,11 @@ local function Finish(found, rows, snaps, watch)
     local now = time()
     local count = 0
     -- a list much shorter than the last one is a cut one: its prices (too high, the cheap auctions are missing)
-    -- only fill in for items without a recent price. Twice about the same length: the auction house did shrink.
+    -- only fill in for items that have none. Twice about the same length: the auction house did shrink.
     local short = rows > 0 and rows < SHORT * (book.lastRows or 0)
         and not (book.shortRows and math.abs(rows - book.shortRows) <= 0.2 * book.shortRows)
     for id, e in pairs(found) do
-        local have = book.items[id]
-        if not short or not have or now - (have.t or 0) > ns.OLD_DAYS * 86400 then
+        if not short or not book.items[id] then
             book.items[id] = { p = e.p, n = e.n, t = now }
         end
         count = count + 1
