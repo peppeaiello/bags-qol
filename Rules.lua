@@ -287,7 +287,7 @@ function ns.BeginScan(force)
     -- right after login the game may not know your faction yet: then read the prices again next time
     local faction = UnitFactionGroup("player")
     local book = faction and ns.PriceBook and ns.PriceBook()
-    ctx.book, ctx.versions = book and book.items or nil, book and book.versions or nil
+    ctx.book, ctx.prices = book and book.items or nil, book or nil
     if not faction or not ns.HasPrices() then contextAt = nil end
     ctx.alts = ReadAlts()
     ctx.class = select(2, UnitClass("player"))
@@ -339,21 +339,24 @@ end
 -- The auction price to use for an item: its entry { p = copper each, n = listed, t = time }, and for gear that
 -- comes in versions (link needed):
 --   "own": the price of this very version (at least MIN_LIKE listed)
---   "few": the price of all its versions, because too few like it were listed; third result: those few's entry, if any
---   "old": the price of all its versions, from a scan that didn't tell them apart yet
+--   "few": the price of all its versions, because too few like it were listed
+--   "old": the price of all its versions, from a scan that couldn't tell how many of each there are
+-- third result, for "few" and "old": the entry of the one or two like it, if any; fourth: true when they are
+-- from an older scan (none listed at the last one)
 -- (book: another price book than the one of the last refresh)
 ns.MIN_LIKE = 3
 function ns.PriceOf(itemID, link, book)
-    local items, versions = ctx.book, ctx.versions
-    if book then items, versions = book.items, book.versions end
-    local all = items and items[itemID]
+    book = book or ctx.prices
+    local versions = book and book.versions
+    local all = book and book.items and book.items[itemID]
     if type(all) ~= "table" then return nil end
     local key = ns.Version(link)
     if not key then return all end
     if type(versions) ~= "table" then return all, "old" end
     local mine = versions[key]
     if type(mine) == "table" and (mine.n or 0) >= ns.MIN_LIKE then return mine, "own" end
-    return all, "few", type(mine) == "table" and mine or nil
+    if type(mine) ~= "table" then mine = nil end
+    return all, all.u and "old" or "few", mine, mine and (mine.t or 0) < (all.t or 0) or nil
 end
 
 -- how many days old an item's price is (nil: no price)
@@ -477,15 +480,29 @@ end
 
 -- gear whose auction price is not the one of its own version: say so
 local function VersionNote(itemID, link)
-    local _, state, few = ns.PriceOf(itemID, link)
-    if state == "old" then
-        return " That auction price is for all its versions: scan again for the price of this one."
+    local all, state, few, gone = ns.PriceOf(itemID, link)
+    if state ~= "old" and state ~= "few" then return "" end
+    local what
+    if few and gone then
+        what = ("none like this one listed now, last from %s."):format(Money(few.p))
+    elseif state == "old" then
+        what = "scan again for the price of this one."
     elseif few then
-        return (" That auction price is for all its versions: only %d like this one listed, from %s."):format(few.n, Money(few.p))
-    elseif state == "few" then
-        return " That auction price is for all its versions: none or few like this one are listed."
+        what = ("only %d like this one listed, from %s."):format(few.n, Money(few.p))
+    else
+        what = "few or none like this one are listed."
     end
-    return ""
+    return (" The auction price used (%s) is for all its versions: %s"):format(Money(all.p), what)
+end
+
+-- Gear with versions, whose label comes from the price of all of them (best: "S" or "D"), while the one or two like
+-- this one cost clearly more than that label gives: their entry, and true when none is listed now. Otherwise nil.
+local function DearLikes(best, itemID, bound, link, vendor, de)
+    if bound or best == "A" or best == "K" then return nil end
+    local _, _, few, gone = ns.PriceOf(itemID, link)
+    if few and AuctionWins(few.p, math.max(vendor, best == "D" and de and de * AUCTION_FACTOR or 0), 1) then
+        return few, gone
+    end
 end
 
 -- The best of vendor / auction / disenchant. Returns verdict, value of the whole stack, reason.
@@ -527,7 +544,7 @@ end
 ---------------------------------------------------------------------------
 -- For the tooltip: vendor, auction and disenchant side by side, for green and blue gear.
 -- Returns nil for anything else. { vendor, ah, ahNet, de, deNet, best, rows = { {id, count, chance, price} },
--- bound }
+-- bound, check = the entry of the few like it that cost more: look at the auction house first }
 ---------------------------------------------------------------------------
 function ns.SellOptions(link, bound)
     if not link then return nil end
@@ -564,6 +581,7 @@ function ns.SellOptions(link, bound)
     end
     if ns.HasPrices() and itemID then
         out.best = BestPrice(itemID, out.vendor, 1, out.de, bound, link)
+        out.check, out.checkGone = DearLikes(out.best, itemID, bound, link, out.vendor, out.de)
     end
     return out
 end
@@ -602,10 +620,12 @@ ns.BIS_REASON = {
 -- Auction, to look at it there first (never sold or disenchanted on the price of the other versions)
 local function CheckVersion(v, why, value, itemID, bound, link, vendor, de)
     if bound or not ns.AuctionPrice(itemID) then return v, why, value end
-    local _, _, few = ns.PriceOf(itemID, link)
-    if few and v ~= "A" and AuctionWins(few.p, math.max(vendor, v == "D" and de * AUCTION_FACTOR or 0), 1) then
-        return "A", ("Check its price at the auction house: only %d like this one listed, from %s. A vendor pays %s."):format(
-            few.n, Money(few.p), Money(vendor)), ns.AuctionPrice(itemID)
+    local few, gone = DearLikes(v, itemID, bound, link, vendor, de)
+    if few then
+        local like = gone and "none like this one listed now, last from %s" or "few like this one listed, from %s"
+        -- (its value: what is sure, not what the few ask for)
+        return "A", ("Check its price at the auction house: " .. like .. ". A vendor pays %s."):format(
+            Money(few.p), Money(vendor)), math.max(value or 0, ns.AuctionPrice(itemID))
     end
     return v, why .. VersionNote(itemID, link), value
 end

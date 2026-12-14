@@ -3422,6 +3422,8 @@ do
         for _, list in ipairs({ entries, bank }) do
             for _, e in ipairs(list) do
                 local id = e.info and e.verdict == "A" and not e.info.isBound and e.info.itemID
+                -- (the average would mix all the versions of an item)
+                if id and ns.Version(e.info.hyperlink) then id = nil end
                 if id and not seen[id] then
                     seen[id] = true
                     local a = ns.AveragePrice(id)
@@ -4156,8 +4158,8 @@ local function AddVerdictLines(tooltip)
     -- the auction house market for it, from your scans
     local id = e.info and e.info.itemID
     local book = id and ns.PriceBook and ns.PriceBook()
-    local price, version, few
-    if book then price, version, few = ns.PriceOf(id, e.info.hyperlink, book) end
+    local price, version, few, gone
+    if book then price, version, few, gone = ns.PriceOf(id, e.info.hyperlink, book) end
     -- the auction price found by your scans (each, and for the whole stack), on every label, Keep included
     if price and tonumber(price.p) and price.p > 0 then
         local n = e.info.stackCount or 1
@@ -4167,10 +4169,14 @@ local function AddVerdictLines(tooltip)
         local what = (version == "few" or version == "old") and "Auction price, all versions" or "Auction price"
         tooltip:AddDoubleLine(what .. when, txt, 0.6, 0.8, 1, 1, 1, 1)
     end
-    if few then tooltip:AddDoubleLine(("Like this one: %d listed"):format(few.n), "from " .. ns.Money(few.p), 0.6, 0.8, 1, 1, 1, 1) end
+    if few then
+        tooltip:AddDoubleLine(gone and "Like this one: none listed now" or ("Like this one: %d listed"):format(few.n),
+            (gone and "last from " or "from ") .. ns.Money(few.p), 0.6, 0.8, 1, 1, 1, 1)
+    end
     if price and price.n then
         if book.at and price.t and price.t < book.at then
-            tooltip:AddLine("Not listed at the last scan.", 0.6, 0.8, 1)
+            -- (u: the last scan couldn't tell the versions apart)
+            if not (version == "own" and book.items[id].u) then tooltip:AddLine("Not listed at the last scan.", 0.6, 0.8, 1) end
         else
             tooltip:AddDoubleLine("Listed at the last scan", BreakUpLargeNumbers and BreakUpLargeNumbers(price.n) or price.n, 0.6, 0.8, 1, 1, 1, 1)
         end
@@ -4179,7 +4185,7 @@ local function AddVerdictLines(tooltip)
     if sold then
         local span = sold.days >= 1 and ("%d days"):format(math.floor(sold.days + 0.5))
             or ("%d hours"):format(math.max(1, math.floor(sold.days * 24 + 0.5)))
-        tooltip:AddDoubleLine("Sold or expired (estimate)", ("~%s in %s of your scans"):format(
+        tooltip:AddDoubleLine(version and "Sold or expired, all versions" or "Sold or expired (estimate)", ("~%s in %s of your scans"):format(
             BreakUpLargeNumbers and BreakUpLargeNumbers(sold.gone) or sold.gone, span), 0.6, 0.8, 1, 1, 1, 1)
     elseif price and ns.SalesPending and ns.SalesPending(id) then
         tooltip:AddLine("Sold or expired: scan again later to compare.", 0.5, 0.5, 0.5)
@@ -4189,7 +4195,7 @@ local function AddVerdictLines(tooltip)
     if liq then
         local lc = LIQ_COLOR[liq.level]
         local per = liq.perDay >= 10 and ("%d"):format(math.floor(liq.perDay + 0.5)) or ("%.1f"):format(liq.perDay)
-        tooltip:AddDoubleLine("Sells: " .. LIQ_TEXT[liq.level], ("~%s gone a day, %d listed"):format(per, liq.listed),
+        tooltip:AddDoubleLine("Sells: " .. LIQ_TEXT[liq.level], (version and "all versions: ~%s gone a day, %d listed" or "~%s gone a day, %d listed"):format(per, liq.listed),
             lc[1], lc[2], lc[3], 1, 1, 1)
     end
     -- how the price moved between your scans (8, 12 and 24 hours); for gear with versions it would mix them all
@@ -4390,7 +4396,10 @@ local function AddSellLines(tooltip)
     if o.deNet then
         tooltip:AddDoubleLine("Disenchant (after cut)", "~" .. M(o.deNet), 0.8, 0.8, 0.8, 1, 1, 1)
     end
-    if o.best and BEST_TEXT[o.best] then
+    if o.check then
+        tooltip:AddDoubleLine("Best: check the auction house", (o.checkGone and "none like it now, last from " or "few like it, from ")
+            .. M(o.check.p), 0.25, 1, 0.25, 0.25, 1, 0.25)
+    elseif o.best and BEST_TEXT[o.best] then
         local values = { S = o.vendor, A = o.ahNet, D = o.deNet }
         local bestV, second = values[o.best] or 0, 0
         for k, v in pairs(values) do

@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- New: green and blue gear is priced by its own version. "Of the Eagle" and "of the Champion" share one item but not one price: each now has its own, when at least 3 like it are listed. With fewer, the tooltip says that the price is for all its versions, and gear whose few likes cost clearly more goes to Auction, to check it first. Scan once to get the new prices.
+- New: green and blue gear is priced by its own version. "Of the Eagle" and "of the Champion" share one item but not one price: each now has its own, when at least 3 like it are listed. With fewer, the tooltip says that the price is for all its versions, and gear goes to Auction, to check it first, when the few like it cost clearly more. Scan once to get the new prices.
 - The best food and drink (level 45) is no longer "too low" from level 56. Potions, elixirs and food that nothing better replaces are kept too, for the classes that use them: Free Action, Invisibility, Swiftness, the protection potions, Arcane Elixir, Nightfin Soup and others.
 - Quest items no known quest asks for, like Darkmoon cards, now say "Can sell" with their auction price. They stay in Quest and are never sold for you.
 - Green items and recipes without a known auction price say so, and Sell all, auto-sell and Make Room leave them alone.

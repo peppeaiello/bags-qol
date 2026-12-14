@@ -143,6 +143,7 @@ ns.MarketPrice, ns.SnapPrice = MarketPrice, SnapPrice
 
 -- This server and faction's prices: { at = time of the last scan, items = { [itemID] = { p = copper each, n = listed, t = time } },
 -- versions = { ["itemID:version"] = the same, for gear that comes in versions: see ns.Version } }
+-- (an item's u = true: that scan couldn't tell how many of each version are listed)
 function ns.PriceBook()
     local db = Store()
     local faction = UnitFactionGroup("player")
@@ -541,35 +542,42 @@ local function UpdateButton()
     end
 end
 
+local VERSION_DAYS = 14 -- the price of a version nobody lists any more is kept this long
 local function Finish(found, rows, snaps, watch)
     local book = ns.PriceBook()
 
     local now = time()
     local count = 0
-    local versions = {} -- (of this scan)
+    local partial = scan and (scan.closed or scan.partial)
+    local versions, seen, had = {}, {}, book.versions or {}
     -- a list much shorter than the last one is a cut one: its prices (too high, the cheap auctions are missing)
     -- only fill in for items that have none. Twice about the same length: the auction house did shrink.
     local short = rows > 0 and rows < SHORT * (book.lastRows or 0)
         and not (book.shortRows and math.abs(rows - book.shortRows) <= 0.2 * book.shortRows)
     for id, e in pairs(found) do
+        -- auctions are missing, or the game didn't give all the links: there may be more of each version
+        local unknown = e.gear and (short or partial or e.missed) and true or nil
         if not short or not book.items[id] then
-            book.items[id] = { p = e.p, n = e.n, t = now }
+            book.items[id] = { p = e.p, n = e.n, t = now, u = unknown }
         end
         for key, v in pairs(e.versions or {}) do
-            -- too few to set a price: kept only when they cost clearly more than the rest (the saved file stays small)
-            if v.n >= ns.MIN_LIKE or v.p > e.p * 1.2 then versions[key] = { p = v.p, n = v.n, t = now } end
+            local old = had[key]
+            -- (a price made by enough of them is not replaced by a few from such a scan)
+            if v.n >= ns.MIN_LIKE or not unknown or not old or old.n < ns.MIN_LIKE then
+                seen[key] = true
+                -- too few to set a price: kept only when they cost more than the rest (the saved file stays small)
+                if v.n >= ns.MIN_LIKE or v.p > e.p then versions[key] = { p = v.p, n = v.n, t = now } end
+            end
         end
         count = count + 1
     end
-    -- versions come and go: a whole scan replaces them all, one stopped in the middle only adds to them
+    -- versions not listed now keep their price and date for a while, like the items
+    -- (the first table comes from a whole scan: until then "none listed" would be said of what it didn't read)
     if count > 0 and not short then
-        if scan and (scan.closed or scan.partial) then
-            if book.versions then
-                for key, v in pairs(versions) do book.versions[key] = v end
-            end
-        elseif next(versions) then -- (none at all: the game gave no links, so nothing is known about versions)
-            book.versions = versions
+        for key, v in pairs(had) do
+            if not seen[key] and now - (v.t or 0) <= VERSION_DAYS * 86400 then versions[key] = v end
         end
+        if book.versions or not partial then book.versions = versions end
         if scan and scan.links then book.links = { n = scan.links, missed = scan.noLinks } end -- (to check a scan)
     end
     if count > 0 and not (scan and (scan.closed or scan.partial)) then book.shortRows = short and rows or nil end
@@ -616,14 +624,21 @@ local GetLink = A and A.GetReplicateItemLink
 local GetKind = C_Item and C_Item.GetItemInfoInstant
 
 -- counts an auction under its version too, for gear that has versions
+-- (a row whose link the game doesn't have yet is put aside, see ReadLinksAgain)
 local function AddVersion(s, e, i, itemID, unit, count)
     if e.gear == nil then -- (asked once per item)
         local class = GetKind and select(6, GetKind(itemID))
         e.gear = class == 2 or class == 4
     end
-    if not (e.gear and GetLink) then return end
-    local ok, link = pcall(GetLink, i)
-    if not ok or type(link) ~= "string" then s.noLinks = s.noLinks + 1 return end
+    if not e.gear then return end
+    local ok, link
+    if GetLink then ok, link = pcall(GetLink, i) end
+    if not ok or type(link) ~= "string" then
+        local w = s.waiting
+        w[#w + 1] = i
+        w.id[#w] = itemID
+        return
+    end
     s.links = s.links + 1
     local key = s.keys[link]
     if key == nil then
@@ -662,7 +677,8 @@ local function ReadRows(s, from, to)
             end
             e.n = e.n + count
             e.units[unit] = (e.units[unit] or 0) + count
-            if (quality or 0) >= 2 then AddVersion(s, e, i, itemID, unit, count) end
+            -- (grey and white ones have no versions; the quality can be unknown, like the link)
+            if quality ~= 0 and quality ~= 1 then AddVersion(s, e, i, itemID, unit, count) end
         end
     end
 end
@@ -678,9 +694,41 @@ local function ReadRowsSafe(s, from, to)
     end
 end
 
+-- The game may not have an item's link at the first call, which makes it load: those rows are tried again,
+-- once a second, up to LINK_TRIES times. Returns true when it's over.
+local LINK_TRIES = 5
+local function ReadLinksAgain(s, elapsed, start)
+    local redo = s.redo
+    if not redo then
+        if #s.waiting == 0 or not GetLink then return true end
+        if s.tries >= LINK_TRIES then return true end
+        s.wait = (s.wait or 0) + elapsed
+        if s.wait < 1 then return false end
+        s.wait, s.tries = 0, s.tries + 1
+        s.redo, s.at, s.waiting = s.waiting, 1, { id = {} }
+        redo = s.redo
+    end
+    while s.at <= #redo and debugprofilestop() - start < BUDGET_MS do
+        for k = s.at, math.min(s.at + 99, #redo) do
+            local i, itemID = redo[k], redo.id[k]
+            local ok, _, _, count, _, _, _, _, _, _, buyout = pcall(GetRow, i)
+            if ok and count and count > 0 and buyout then
+                AddVersion(s, s.found[itemID], i, itemID, math.floor(buyout / count + 0.5), count)
+            else
+                local w = s.waiting
+                w[#w + 1] = i
+                w.id[#w] = itemID
+            end
+        end
+        s.at = s.at + 100
+    end
+    if s.at > #redo then s.redo = nil end
+    return false
+end
+
 local reader = CreateFrame("Frame")
 reader:Hide()
-reader:SetScript("OnUpdate", function(self)
+reader:SetScript("OnUpdate", function(self, elapsed)
     local s = scan
     if not s then self:Hide() return end
     local start = debugprofilestop()
@@ -690,8 +738,15 @@ reader:SetScript("OnUpdate", function(self)
         s.i = last + 1
     end
     SetStatus(("Reading %d%%"):format(math.floor(s.i / s.n * 100)))
+    if s.i >= s.n and not s.linked and ReadLinksAgain(s, elapsed or 0, start) then
+        s.linked, s.noLinks = true, #s.waiting
+        for _, itemID in pairs(s.waiting.id) do
+            local e = s.found[itemID]
+            e.missed = (e.missed or 0) + 1
+        end
+    end
     -- then each item's price, a few milliseconds per frame too
-    while s.i >= s.n and not s.priced and debugprofilestop() - start < BUDGET_MS do
+    while s.linked and not s.priced and debugprofilestop() - start < BUDGET_MS do
         local id, e = next(s.found, s.lastPriced)
         s.lastPriced = id
         if id then
@@ -715,7 +770,8 @@ local function StartReading()
     n = ok and tonumber(n) or 0
     if n <= 0 then Finish({}, 0) return end
     s.reading, s.n, s.i, s.found, s.missed = true, n, 0, {}, 0
-    s.keys, s.links, s.noLinks = {}, 0, 0 -- keys: link -> its version (false: none)
+    s.keys, s.links, s.tries = {}, 0, 0 -- keys: link -> its version (false: none)
+    s.waiting = { id = {} } -- rows whose link hasn't come yet, and their items
     s.watch, s.snaps = WatchList(), {}
     SetStatus("Reading 0%")
     reader:Show()
