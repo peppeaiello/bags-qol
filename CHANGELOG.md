@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
 - Disenchant: any Enchanting skill can disenchant any item on WoW Forever, so higher items are no longer left to Sell or Auction. Green items of item level 21 to 40 now count 1 to 2 essences, the auction cut is taken from the materials, and Disenchant is advised only when it pays at least 50 copper more.
 - Auction prices: a few pieces listed for next to nothing no longer hide the real price: the cheapest 5% of what is listed is skipped. The price history starts again from your last scan, so the change doesn't look like a jump. Scan once to get the new prices.
 - Fixed: the auction house scan could stop at a pause of the server and take a small part of the list for all of it, with prices too high. It now waits longer, and a list much shorter than the last one no longer replaces your prices.

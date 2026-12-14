@@ -3642,15 +3642,15 @@ end
 -- A release with only fixes leaves the list as it is, and nothing opens.
 ---------------------------------------------------------------------------
 ns.NEWS = {
-    version = "1.6.0",
-    { icon = "Spell_Holy_LayOnHands", title = "Drag to change a label",
-      text = "Drop an item onto a section: Keep, Quest, Auction, Disenchant or Sell." },
-    { icon = "Trade_Engineering", title = "Options beside your bags",
-      text = "A side panel, sorted into groups. It no longer covers your items." },
-    { icon = "INV_Misc_PocketWatch_01", title = "How old is the price?",
-      text = "The auction price in the tooltip says how long ago you scanned it." },
-    { icon = "INV_Misc_Bag_10", title = "Easier Make Room",
-      text = "Set the number of free slots with the - and + buttons in Options." },
+    version = "1.7.0",
+    { icon = "INV_Misc_Coin_02", title = "Truer auction prices",
+      text = "A few pieces listed for next to nothing no longer hide the real price. Scan once." },
+    { icon = "INV_Misc_PocketWatch_01", title = "Scans read the whole list",
+      text = "A scan waits longer, and a list cut short no longer replaces your prices." },
+    { icon = "INV_Enchant_Disenchant", title = "Better disenchant advice",
+      text = "Any Enchanting skill can disenchant any item, and the cut is counted." },
+    { icon = "INV_Misc_Note_01", title = "Quest items you can sell",
+      text = "Their quests are over but someone pays for them: now they say Can sell." },
 }
 
 do
