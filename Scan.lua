@@ -7,10 +7,11 @@ local ADDON, ns = ...
 local COOLDOWN = 15 * 60  -- seconds between two full scans
 -- The list arrives in pieces for a good while (hundreds of thousands of auctions): it's complete when the number
 -- of auctions stops growing.
-local SETTLE = 8          -- seconds without growth (and 2 without the game's event): the list is complete
-local STILL = 20          -- seconds without growth, whatever the game's event says
+local SETTLE = 20         -- seconds without growth: the list is complete (the server pauses now and then)
+local SHORT_SETTLE = 60   -- the same when it's much shorter than the last one: more is probably coming
+local SHORT = 0.8         -- "much shorter": under this share of the last complete list
 local NOTHING = 30        -- seconds after the call without a single auction: nothing is coming
-local LIMIT = 240         -- seconds after the call: read whatever arrived
+local LIMIT = 300         -- seconds after the call: read whatever arrived
 ns.OLD_DAYS = 3           -- a price older than this is shown as old
 
 local function Store()
@@ -544,28 +545,39 @@ local function Finish(found, rows, snaps, watch)
 
     local now = time()
     local count = 0
+    -- a list much shorter than the last one is a cut one: its prices (too high, the cheap auctions are missing)
+    -- only fill in for items without a recent price. Twice about the same length: the auction house did shrink.
+    local short = rows > 0 and rows < SHORT * (book.lastRows or 0)
+        and not (book.shortRows and math.abs(rows - book.shortRows) <= 0.2 * book.shortRows)
     for id, e in pairs(found) do
-        book.items[id] = { p = e.p, n = e.n, t = now }
+        local have = book.items[id]
+        if not short or not have or now - (have.t or 0) > ns.OLD_DAYS * 86400 then
+            book.items[id] = { p = e.p, n = e.n, t = now }
+        end
         count = count + 1
     end
+    if count > 0 and not (scan and (scan.closed or scan.partial)) then book.shortRows = short and rows or nil end
     -- compare with the previous scan only when this one is complete: a cut-short scan (window closed while
     -- reading, data still arriving, many fewer rows than last time) would count every auction as gone
     if snaps and watch and count > 0 and not (scan and (scan.closed or scan.partial))
-        and rows >= 0.8 * (book.lastRows or 0) then
+        and rows >= SHORT * (book.lastRows or 0) then
         CompareSales(snaps, watch, found)
     end
     -- items not listed now keep their old price and date, so you can see how old it is
-    if count > 0 then
+    if count > 0 and not short then
         book.at, book.lastCount = now, count
         if not (scan and (scan.partial or scan.closed)) then
-            book.lastRows = rows -- (how long a whole list is: a cut one doesn't count)
+            book.lastRows, book.whole = rows, true -- (how long a whole list is: a cut one doesn't count)
         else
             print("|cffd4a84bBags QoL|r: the list was cut short, so this scan doesn't count for price history. Keep the auction house open until it says Done.")
         end
         if ns.StopGlow then ns.StopGlow() end -- fresh prices: no more reminder
     end
     scan = nil
-    if count > 0 then
+    if short then
+        doneText = "List cut short"
+        print(("|cffd4a84bBags QoL|r: only %s auctions arrived, the last time there were %s. Your prices were kept: scan again in 15 minutes."):format(Num(rows), Num(book.lastRows)))
+    elseif count > 0 then
         doneText = ("Done: %s prices"):format(Num(count))
         print(("|cffd4a84bBags QoL|r: auction house scanned - prices of %s items from %s auctions. The game allows the next full scan in 15 minutes."):format(Num(count), Num(rows)))
     else
@@ -738,7 +750,10 @@ waiter:SetScript("OnUpdate", function(self, elapsed)
         s.grownAt = n > 0 and now or nil
     end
     local grown = s.grownAt and now - s.grownAt
-    local done = grown and (grown >= STILL or (grown >= SETTLE and now - (s.lastData or 0) >= 2))
+    -- (book.whole: lastRows was read with these longer waits; before, it could be a cut list's)
+    local book = ns.PriceBook()
+    local short = not book.whole or n < SHORT * (book.lastRows or 0)
+    local done = grown and grown >= (short and SHORT_SETTLE or SETTLE)
     local nothing = not grown and now - math.max(s.started, s.lastData or 0) >= NOTHING
     if done or nothing or now - s.started >= LIMIT then
         self:Hide()
@@ -864,7 +879,7 @@ function ns.MakeScanButton()
         button:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText("Bags QoL: Scan", 1, 1, 1)
-            GameTooltip:AddLine("Reads the whole auction house at once: the price of every item and how many are listed. It takes about a minute: keep the auction house open until it says Done.", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine("Reads the whole auction house at once: the price of every item and how many are listed. It takes a few minutes: keep the auction house open until it says Done.", 0.8, 0.8, 0.8, true)
             GameTooltip:AddLine("The game allows it about once every 15 minutes.", 0.8, 0.8, 0.8, true)
             local book = ns.PriceBook()
             GameTooltip:AddLine(" ")
