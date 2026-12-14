@@ -704,7 +704,7 @@ local OPTION_LIST = {
     { key = "autoSellGrey", label = "Auto-sell grey items",
       tip = "When you open a merchant, grey (poor quality) items are sold for you." },
     { key = "autoSellAll", label = "Auto-sell everything in Sell",
-      tip = "When you open a merchant, every item in the Sell section is sold for you. Blue and better items are never sold unless you marked them Sell yourself." },
+      tip = "When you open a merchant, every item in the Sell section is sold for you. Blue and better items, and green items or recipes without a known auction price, are never sold unless you marked them Sell yourself." },
     { key = "fastLoot", label = "Loot everything at once",
       tip = "When a loot window opens, everything is picked up right away, whether you hold Shift or not. Items that ask for confirmation (bind on pickup) still ask. Locked items (group loot rolls) are left alone." },
     { head = "Bags and bank" },
@@ -1335,7 +1335,7 @@ local function Judge(e, info, isQuest, questID, otherChar)
     e.otherChar = otherChar or nil
     -- the arrow: "now", "later", "sixty" or nil (for your own things: it compares with your gear)
     e.upgrade = not otherChar and ns.BisArrow(info.hyperlink) or nil
-    local verdict, reason, value, loading = ns.Evaluate(info, e.quest, questID, e.otherChar, e.upgrade)
+    local verdict, reason, value, loading, unsure = ns.Evaluate(info, e.quest, questID, e.otherChar, e.upgrade)
     -- (already waiting for it: the same refresh can meet an item more than once)
     if loading and not pending[info.itemID] and (tries[info.itemID] or 0) < MAX_TRIES then
         pending[info.itemID] = true
@@ -1356,6 +1356,8 @@ local function Judge(e, info, isQuest, questID, otherChar)
     else
         e.verdict, e.reason, e.value = verdict, reason, value or 0
     end
+    -- in Sell, but its auction price isn't known: only you sell it, one by one
+    e.unsure = (not e.manual and unsure) or nil
     -- a quest item whose quests are all over for you (Make Room offers it first)
     e.canDestroy = (not e.manual and not e.otherChar and e.verdict == "Q" and type(e.reason) == "string"
         and e.reason:find("^Can destroy")) and true or nil
@@ -1433,7 +1435,7 @@ for bag = 0, NUM_BAGS do BAG_IDS[#BAG_IDS + 1] = bag end
 function ns.JudgeKey(e, info, otherChar)
     Judge(e, info, false, nil, otherChar)
     e.verdict, e.reason, e.value = "K", "On your keyring: always kept.", 0
-    e.manual, e.canDestroy, e.canSell, e.liq, e.upgrade = nil, nil, nil, nil, nil
+    e.manual, e.canDestroy, e.canSell, e.liq, e.upgrade, e.unsure = nil, nil, nil, nil, nil, nil
 end
 
 function ns.HasKeys()
@@ -1651,7 +1653,7 @@ local function RoomList()
         if info and not e.special and not info.isLocked then
             if e.canDestroy then
                 list[#list + 1] = e -- (worth nothing: first)
-            elseif e.verdict == "S" and not info.hasNoValue then
+            elseif e.verdict == "S" and not e.unsure and not info.hasNoValue then
                 local q = info.quality or 1
                 if q <= 2 or e.manual then list[#list + 1] = e end
             end
@@ -1979,6 +1981,7 @@ do
                 or equipLoc == "INVTYPE_BODY" or equipLoc == "INVTYPE_TABARD" then
                 return "can't be disenchanted"
             end
+            if ns.NoDisenchant(info.itemID) then return "can't be disenchanted" end
         elseif label == "A" then
             if info.isBound or bindType == 1 or bindType == 4 then return "soulbound" end
         elseif label == "S" then
@@ -2132,7 +2135,7 @@ local atMerchant = false
 local function SellList()
     local list, total = {}, 0
     for _, e in ipairs(entries) do
-        if e.info and not e.special and e.verdict == "S" and not e.info.isLocked and not e.info.hasNoValue then
+        if e.info and not e.special and e.verdict == "S" and not e.unsure and not e.info.isLocked and not e.info.hasNoValue then
             local q = e.info.quality or 1
             if q <= 2 or e.manual then
                 list[#list + 1] = e
@@ -2926,7 +2929,8 @@ local function NextToDisenchant()
     local best
     for _, e in ipairs(entries) do
         local info = e.info
-        if e.verdict == "D" and info and not info.isLocked then
+        -- (never one the game refused, also when you chose Disenchant yourself: it would come back at every click)
+        if e.verdict == "D" and info and not info.isLocked and not ns.NoDisenchant(info.itemID) then
             if not best or (e.value or 0) < (best.value or 0) then best = e end
         end
     end
@@ -2971,7 +2975,28 @@ end
 local deEvents = CreateFrame("Frame")
 deEvents:RegisterEvent("PLAYER_REGEN_DISABLED")
 deEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
-deEvents:SetScript("OnEvent", function(_, event)
+-- when the game refuses to disenchant an item, remember it: no more Disenchant label for it
+deEvents:RegisterEvent("UI_ERROR_MESSAGE")
+local tried, triedAt -- the item of the last click on the button, and when
+deButton:HookScript("PreClick", function(self)
+    local s = self.zBag and SlotInfo(self.zBag, self.zSlot)
+    tried, triedAt = s and s.itemID, GetTime()
+end)
+deEvents:SetScript("OnEvent", function(_, event, _, message)
+    if event == "UI_ERROR_MESSAGE" then
+        if not tried or GetTime() - triedAt > 2 or (issecretvalue and issecretvalue(message)) then return end
+        local never = message and message == SPELL_FAILED_CANT_BE_DISENCHANTED
+        local lowSkill = message and message == SPELL_FAILED_CANT_BE_DISENCHANTED_SKILL
+        if never or lowSkill then
+            local id = tried
+            tried = nil
+            ns.LearnNoDisenchant(id, lowSkill)
+            print(("|cffd4a84bBags QoL|r: %s can't be disenchanted%s, I'll remember it."):format(
+                select(2, ns.GetInfo(id)) or "this item", lowSkill and " with your skill" or ""))
+            if ns.Refresh then ns.Refresh() end
+        end
+        return
+    end
     if event == "PLAYER_REGEN_DISABLED" then
         -- out of the bags window, so the window stays free to open and close during combat
         deButton:Hide()
@@ -3987,7 +4012,7 @@ local function AutoSellList()
             local q = info.quality or 1
             -- greys only when Bags QoL says Sell (not Quest, Keep or Auction)
             local grey = db.autoSellGrey and q == 0 and e.verdict == "S"
-            local marked = db.autoSellAll and e.verdict == "S" and (q <= 2 or e.manual)
+            local marked = db.autoSellAll and e.verdict == "S" and not e.unsure and (q <= 2 or e.manual)
             if grey or marked then
                 local vendor = select(11, ns.GetInfo(info.hyperlink or info.itemID)) or 0
                 if vendor > 0 then

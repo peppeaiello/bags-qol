@@ -104,12 +104,61 @@ local DYES = {
 }
 -- Classes that shoot arrows and bullets (for the others ammo and quivers go by price)
 local AMMO_CLASSES = { HUNTER = true, WARRIOR = true, ROGUE = true }
--- Consumable subclasses you use yourself: 1 potion, 2 elixir, 3 flask, 4 scroll,
--- 5 food and drink, 6 weapon stones and oils, 7 bandage
-local USEFUL_CONSUMABLE = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [6] = true, [7] = true }
--- Item enhancements (subclass 6): only the ones your class really uses are kept
+-- Consumable subclasses you use yourself: 1 potion, 2 elixir, 3 flask, 4 scroll, 5 food and drink, 7 bandage
+local USEFUL_CONSUMABLE = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [7] = true }
 local MANA_CLASSES = { MAGE = true, WARLOCK = true, PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true }
 local MELEE_CLASSES = { WARRIOR = true, ROGUE = true, PALADIN = true, SHAMAN = true, DRUID = true, HUNTER = true }
+-- Stones and oils for weapons, by item ID (the game files them under "other", and some oils under Enchanting)
+local WEAPON_BUFF = {}
+for _, id in ipairs({ 20744, 20745, 20746, 20747, 20748, 20749, 20750, 23123, 287979 }) do
+    WEAPON_BUFF[id] = MANA_CLASSES   -- Wizard and Mana Oils
+end
+for _, id in ipairs({ 2862, 2863, 2871, 7964, 12404, 18262, 23122, 211845, 287978, 287980, -- Sharpening Stones
+    3239, 3240, 3241, 7965, 12643,   -- Weightstones
+    3824, 3829 }) do                 -- Shadow Oil, Frost Oil
+    WEAPON_BUFF[id] = MELEE_CLASSES
+end
+-- Low level, but nothing better replaces them: never "too low" for the classes that use them
+local ANY_CLASS = setmetatable({}, { __index = function() return true end })
+local STILL_GOOD = {
+    -- potions: Swiftness, Free Action, Swim Speed, Lesser Invisibility, Invisibility, Magic Resistance,
+    -- Lesser Stoneshield, Dreamless Sleep, Jungle Remedy
+    [2459] = ANY_CLASS, [5634] = ANY_CLASS, [6372] = ANY_CLASS, [3823] = ANY_CLASS, [9172] = ANY_CLASS,
+    [9036] = ANY_CLASS, [4623] = ANY_CLASS, [12190] = ANY_CLASS, [2633] = ANY_CLASS,
+    -- Holy, Shadow, Fire, Frost and Nature Protection
+    [6051] = ANY_CLASS, [6048] = ANY_CLASS, [6049] = ANY_CLASS, [6050] = ANY_CLASS, [6052] = ANY_CLASS,
+    -- Water Breathing (both), Water Walking, Detect Lesser Invisibility, Catseye, Detect Undead, Dream Vision
+    [5996] = ANY_CLASS, [18294] = ANY_CLASS, [8827] = ANY_CLASS, [3828] = ANY_CLASS, [10592] = ANY_CLASS,
+    [9154] = ANY_CLASS, [9197] = ANY_CLASS,
+    -- elixirs: Arcane, Greater Intellect, Fire Power, Sages; Greater Agility, Gift of Arthas
+    [9155] = MANA_CLASSES, [9179] = MANA_CLASSES, [6373] = MANA_CLASSES, [13447] = MANA_CLASSES,
+    [9187] = MELEE_CLASSES, [9088] = MELEE_CLASSES,
+    -- food: Nightfin Soup, Runn Tum Tuber Surprise, Sagefish Delight; Grilled Squid, Dragonbreath Chili; Thistle Tea
+    [13931] = MANA_CLASSES, [18254] = MANA_CLASSES, [21217] = MANA_CLASSES,
+    [13928] = MELEE_CLASSES, [12217] = MELEE_CLASSES, [7676] = { ROGUE = true, DRUID = true },
+}
+local LAST_FOOD = 45 -- no better everyday food after this required level
+-- What your spells and poisons use up
+local REAGENT = {
+    [17020] = { MAGE = true }, [17031] = { MAGE = true }, [17032] = { MAGE = true }, -- Arcane Powder, Runes
+    [17056] = { MAGE = true, PRIEST = true },                                        -- Light Feather
+    [17028] = { PRIEST = true }, [17029] = { PRIEST = true },                        -- Candles
+    [17033] = { PALADIN = true }, [21177] = { PALADIN = true },                      -- Symbols
+    [17030] = { SHAMAN = true }, [17057] = { SHAMAN = true }, [17058] = { SHAMAN = true }, -- Ankh, Scales, Fish Oil
+    [5565] = { WARLOCK = true }, [16583] = { WARLOCK = true },                       -- Infernal Stone, Figurine
+}
+for _, id in ipairs({ 17021, 17026, 17034, 17035, 17036, 17037, 17038 }) do REAGENT[id] = { DRUID = true } end -- Wild plants, Seeds
+-- (Flash and Blinding Powder, the poisons' ingredients, and the vials they go in)
+for _, id in ipairs({ 5140, 5530, 2928, 2930, 5173, 8923, 8924, 3371, 3372, 8925 }) do REAGENT[id] = { ROGUE = true } end
+-- The tools of a profession, kept while you have it
+local TOOLS = {
+    [2901] = { "Mining" }, [7005] = { "Skinning" }, [269716] = { "Skinning" }, [12709] = { "Skinning" },
+    [5956] = { "Blacksmithing", "Engineering" }, [285279] = { "Blacksmithing", "Engineering" },
+    [285280] = { "Blacksmithing", "Engineering" }, [285281] = { "Blacksmithing", "Engineering" },
+    [6219] = { "Engineering" }, [10498] = { "Engineering" }, [7148] = { "Engineering" }, [18587] = { "Engineering" },
+    [260811] = { "Engineering", "Mining", "Skinning", "Blacksmithing" }, -- Gnomish Army Knife
+    [9149] = { "Alchemy" }, [13503] = { "Alchemy" }, [15846] = { "Leatherworking" }, [4471] = { "Cooking" },
+}
 -- Below this Cooking skill, meat is not worth keeping
 local COOKING_MIN = 25
 
@@ -131,11 +180,15 @@ local DE_BANDS = {
     { 60, 16204, 1.5, 16203, 1.5, 14344 },
     { 999, 16204, 3.5, 16203, 2.5, 14344 },
 }
+-- Green weapons of item level 21 to 30: sources disagree on their essence (Astral, or still Greater Magic).
+-- A disenchant can't be undone, so the cheaper of the two is counted.
+local GREATER_MAGIC = 10939
 
 ---------------------------------------------------------------------------
 -- Context, read once per refresh
 ---------------------------------------------------------------------------
 local ctx = {}
+local noDisenchant = {} -- itemID -> does its tooltip say it can't be disenchanted? (ns.NoDisenchant)
 local knownRecipe = {} -- recipe -> do you know it already? (KnowsRecipe); the "no" answers are asked again with the context
 
 -- Your professions and their skill. Tries the modern API, then the classic one,
@@ -224,6 +277,7 @@ function ns.BeginScan(force)
     if not force and contextAt and GetTime() - contextAt < CONTEXT_SECONDS then return end
     contextAt = GetTime()
     for id, known in pairs(knownRecipe) do if not known then knownRecipe[id] = nil end end
+    for id, no in pairs(noDisenchant) do if not no then noDisenchant[id] = nil end end
     ctx.skills = ReadSkills()
     if next(ctx.skills) then ns.SaveMe(ctx.skills) end
     -- right after login the game may not know your faction yet: then read the prices again next time
@@ -268,15 +322,53 @@ function ns.AuctionPrice(itemID)
     if p and p > 0 then return p end
 end
 
-local function DisenchantValue(quality, itemLevel, classID)
-    if not ctx.skills["Enchanting"] or not itemLevel then return nil end
+-- Does the game's own tooltip of an item have this line? (text: one of the game's texts, in any language)
+local function TooltipSays(itemID, text)
+    if not (text and C_TooltipInfo and C_TooltipInfo.GetItemByID) then return false end
+    local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
+    for _, line in ipairs(ok and type(data) == "table" and data.lines or {}) do
+        if line.leftText == text then return true end
+    end
+    return false
+end
+
+-- Gear the game doesn't let you disenchant: its tooltip says so, or it refused when you tried.
+-- BagsQoLDB.noDE: itemID -> true (never), or the Enchanting skill that was too low for it
+function ns.NoDisenchant(itemID)
+    if not itemID then return false end
+    local refused = BagsQoLDB and BagsQoLDB.noDE and BagsQoLDB.noDE[itemID]
+    if refused == true then return true end
+    if type(refused) == "number" and (ctx.skills and ctx.skills["Enchanting"] or 0) <= refused then return true end
+    if noDisenchant[itemID] == nil then
+        noDisenchant[itemID] = TooltipSays(itemID, ITEM_DISENCHANT_NOT_DISENCHANTABLE)
+    end
+    return noDisenchant[itemID]
+end
+
+-- the game refused to disenchant it (lowSkill: only because your skill is too low)
+function ns.LearnNoDisenchant(itemID, lowSkill)
+    BagsQoLDB.noDE = BagsQoLDB.noDE or {}
+    BagsQoLDB.noDE[itemID] = not lowSkill or (ctx.skills and ctx.skills["Enchanting"]) or 0
+end
+
+local function Essence(band, quality, classID)
+    local id = band[4]
+    if quality == 2 and classID == 2 and (band[1] == 25 or band[1] == 30) then
+        local a, b = ns.AuctionPrice(id), ns.AuctionPrice(GREATER_MAGIC)
+        if b and (not a or b < a) then id = GREATER_MAGIC end
+    end
+    return id
+end
+
+local function DisenchantValue(quality, itemLevel, classID, itemID)
+    if not ctx.skills["Enchanting"] or not itemLevel or ns.NoDisenchant(itemID) then return nil end
     local band
     for _, b in ipairs(DE_BANDS) do
         if itemLevel <= b[1] then band = b break end
     end
     if not band then return nil end
     local dust = (ns.AuctionPrice(band[2]) or 0) * band[3]
-    local ess = (ns.AuctionPrice(band[4]) or 0) * band[5]
+    local ess = (ns.AuctionPrice(Essence(band, quality, classID)) or 0) * band[5]
     local shard = ns.AuctionPrice(band[6]) or 0
     local value
     if quality == 3 then
@@ -310,14 +402,7 @@ end
 -- Do you already know what this recipe teaches? (the game says so in the recipe's tooltip)
 local function KnowsRecipe(itemID)
     if knownRecipe[itemID] == nil then
-        local known = false
-        if C_TooltipInfo and C_TooltipInfo.GetItemByID and ITEM_SPELL_KNOWN then
-            local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
-            for _, line in ipairs(ok and type(data) == "table" and data.lines or {}) do
-                if line.leftText == ITEM_SPELL_KNOWN then known = true break end
-            end
-        end
-        knownRecipe[itemID] = known
+        knownRecipe[itemID] = TooltipSays(itemID, ITEM_SPELL_KNOWN)
     end
     return knownRecipe[itemID]
 end
@@ -395,16 +480,17 @@ function ns.SellOptions(link, bound)
     for _, b in ipairs(DE_BANDS) do
         if itemLevel <= b[1] then band = b break end
     end
-    if band and ctx.skills and ctx.skills["Enchanting"] then
+    if band and ctx.skills and ctx.skills["Enchanting"] and not ns.NoDisenchant(itemID) then
         local dustP, essP, shardP
         if quality == 3 then dustP, essP, shardP = 0, 0, 1
         elseif classID == 2 then dustP, essP, shardP = 0.20, 0.75, 0.05
         else dustP, essP, shardP = 0.75, 0.20, 0.05 end
         out.rows = {}
         if dustP > 0 then table.insert(out.rows, { id = band[2], count = band[3], chance = dustP, price = ns.AuctionPrice(band[2]) }) end
-        if essP > 0 then table.insert(out.rows, { id = band[4], count = band[5], chance = essP, price = ns.AuctionPrice(band[4]) }) end
+        local ess = Essence(band, quality, classID)
+        if essP > 0 then table.insert(out.rows, { id = ess, count = band[5], chance = essP, price = ns.AuctionPrice(ess) }) end
         table.insert(out.rows, { id = band[6], count = 1, chance = shardP, price = ns.AuctionPrice(band[6]) })
-        out.de = DisenchantValue(quality, itemLevel, classID)
+        out.de = DisenchantValue(quality, itemLevel, classID, itemID)
         out.deNet = out.de and out.de * AUCTION_FACTOR or nil
     end
     if ns.HasPrices() and itemID then
@@ -441,10 +527,19 @@ ns.BIS_REASON = {
 -- The verdict of one bag slot
 -- info: C_Container item info; quest: true when the game marks it as a quest item
 -- bis: what ns.BisArrow says about it (nil for another character's items)
+-- Returns label, reason, value, loading, unsure (unsure: no auction price known, so it is never sold by itself)
 ---------------------------------------------------------------------------
+-- nobody listed it at your scans: the vendor may pay far less than players do
+local function Unsure(v, why, value, itemID, bound, bindType)
+    if v == "S" and not bound and bindType ~= 1 and bindType ~= 4 and ns.HasPrices() and not ns.AuctionPrice(itemID) then
+        return v, "No auction price known: check before selling, Sell all skips it. " .. why, value, nil, true
+    end
+    return v, why, value
+end
+
 function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
     local itemID, link, count = info.itemID, info.hyperlink, info.stackCount or 1
-    local name, _, quality, itemLevel, minLevel, _, _, _, equipLoc, _, sellPrice, classID, subclassID = GetInfo(link or itemID)
+    local name, _, quality, itemLevel, minLevel, _, _, _, equipLoc, _, sellPrice, classID, subclassID, bindType = GetInfo(link or itemID)
     if not name then return "K", "Loading item data...", 0, true end
     quality = quality or info.quality or 1
     local vendor = (info.hasNoValue and 0) or sellPrice or 0
@@ -468,6 +563,14 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
                 return "Q", advice.reason:gsub("^Can destroy", "Can sell", 1) .. " " .. how, value
             end
         end
+        -- no quest known for it (with all of QuestieDB read) and players buy it, like a Darkmoon card
+        if advice and not advice.reason and not otherChar and not startsQuest and not bound and #advice.rows == 0
+            and not (advice.loading or advice.noDB or advice.hidden) and ns.AuctionPrice(itemID) then
+            local v, value, how = BestPrice(itemID, vendor, count, nil, bound)
+            if v == "A" and value >= AUCTION_MIN_GAIN then
+                return "Q", "Can sell, unless you collect it: no known quest asks for it. " .. how, value
+            end
+        end
         local why = advice and advice.reason
             or (startsQuest and "Starts a quest.")
             or "Quest item: RestedXP and your quests decide when it goes."
@@ -484,6 +587,16 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
 
     -- an upgrade is kept, whatever its quality (no arrow is no reason to sell: it may not be known yet)
     if bis and ns.BIS_REASON[bis] then return "K", ns.BIS_REASON[bis], 0 end
+
+    -- what your spells use up, and the tools of your professions
+    local reagent = REAGENT[itemID]
+    if reagent and (otherChar or reagent[ctx.class]) then
+        return "K", otherChar and "Reagent for spells: kept." or "Reagent for your class: kept.", 0
+    end
+    if TOOLS[itemID] then
+        local who, prof = ProfessionUser(TOOLS[itemID])
+        if who == "you" then return "K", "Tool for your " .. prof .. ": kept.", 0 end
+    end
 
     if quality == 0 then
         -- a grey with an auction price is judged by price (some sell well); otherwise vendor trash
@@ -519,31 +632,37 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
             end
         end
         if quality >= 4 then return "K", "Epic: decide yourself.", 0 end
-        local de = (quality == 2 or quality == 3) and DisenchantValue(quality, itemLevel, classID) or nil
+        local de = (quality == 2 or quality == 3) and DisenchantValue(quality, itemLevel, classID, itemID) or nil
         local v, value, why = BestPrice(itemID, vendor, count, de, bound)
-        if not usable and slots then why = "You can't use it. " .. why end
-        return v, why, value
+        if not usable and slots and not TOOLS[itemID] then why = "You can't use it. " .. why end
+        return Unsure(v, why, value, itemID, bound, bindType)
     end
 
-    -- Consumables you use: potions, elixirs, flasks, scrolls, food, weapon stones and oils, bandages.
+    -- Weapon stones and oils: kept for the classes that use them, while they are not too low
+    local buff = WEAPON_BUFF[itemID]
+    if buff then
+        if buff[ctx.class] and not ((minLevel or 0) > 0 and minLevel < ctx.level - 20) then
+            return "K", "For your weapon: you can still use it.", 0
+        end
+        local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
+        return v, (buff[ctx.class] and ("Too low for you (level %d). "):format(minLevel)
+            or (buff == MANA_CLASSES and "An oil for spellcasters. " or "For melee weapons. ")) .. why, value
+    end
+
+    -- Consumables you use: potions, elixirs, flasks, scrolls, food, bandages.
     -- Anything else (crates, odd items) is judged by its auction price.
     if classID == 0 then
-        -- item enhancements: oils for casters, stones for melee; armor kits and the rest go by price
+        -- item enhancements (armor kits, spikes, weapon chains) go by price
         if subclassID == 6 then
-            -- Wizard and Mana Oil help spellcasters; stones and Shadow/Frost Oil go on melee weapons
-            local oil = name:find("Wizard Oil", 1, true) or name:find("Mana Oil", 1, true)
-            local stone = name:find("Sharpening Stone", 1, true) or name:find("Weightstone", 1, true)
-                or name:find("Shadow Oil", 1, true) or name:find("Frost Oil", 1, true)
-            local yours = (oil and MANA_CLASSES[ctx.class]) or (stone and MELEE_CLASSES[ctx.class])
-            if not yours then
-                local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
-                return v, "Enhancement kept only if your class uses it (oils for casters, stones for melee). " .. why, value
-            end
+            local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
+            return v, "Item enhancement. " .. why, value
         end
         if USEFUL_CONSUMABLE[subclassID] then
             -- food and drink go out of date faster (better food every 10 levels); potions and the rest after 20
             local gap = subclassID == 5 and 10 or 20
-            if (minLevel or 0) > 0 and minLevel < ctx.level - gap then
+            local good = STILL_GOOD[itemID] and STILL_GOOD[itemID][ctx.class]
+                or (subclassID == 5 and (minLevel or 0) >= LAST_FOOD)
+            if not good and (minLevel or 0) > 0 and minLevel < ctx.level - gap then
                 -- too low to be useful to you: it goes, but to whoever pays more (auction house or vendor)
                 local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
                 return v, ("Too low for you (level %d). "):format(minLevel) .. why, value
@@ -590,11 +709,11 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
             if who then return "K", ("Recipe for %s's %s: mail it."):format(who, prof), 0 end
             if known then
                 local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
-                return v, "You already know it. " .. why, value
+                return Unsure(v, "You already know it. " .. why, value, itemID, bound, bindType)
             end
         end
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
-        return v, "None of your characters can learn it. " .. why, value
+        return Unsure(v, "None of your characters can learn it. " .. why, value, itemID, bound, bindType)
     end
 
     -- Miscellaneous: pets and mounts are kept; the rest is judged by its price when it has one

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- The best food and drink (level 45) is no longer "too low" from level 56. Potions, elixirs and food that nothing better replaces are kept too, for the classes that use them: Free Action, Invisibility, Swiftness, the protection potions, Arcane Elixir, Nightfin Soup and others.
+- Quest items no known quest asks for, like Darkmoon cards, now say "Can sell" with their auction price. They stay in Quest and are never sold for you.
+- Green items and recipes without a known auction price say so, and Sell all, auto-sell and Make Room leave them alone.
+- The tools of your professions, the reagents of your class, and weapon stones and oils your class uses are now kept.
+- Disenchant: items the game does not let you disenchant no longer get the label, and if it refuses one, Bags QoL remembers it. Green weapons of item level 21 to 30 count the cheaper of the two essences they may give.
+
 ## 1.7.0
 - Disenchant: any Enchanting skill can disenchant any item on WoW Forever, so higher items are no longer left to Sell or Auction. Green items of item level 21 to 40 now count 1 to 2 essences, the auction cut is taken from the materials, and Disenchant is advised only when it pays at least 50 copper more.
 - Auction prices: a few pieces listed for next to nothing no longer hide the real price: the cheapest 5% of what is listed is skipped. The price history starts again from your last scan, so the change doesn't look like a jump. Scan once to get the new prices.

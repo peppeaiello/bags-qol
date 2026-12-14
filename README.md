@@ -41,7 +41,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **Sold or expired**: an estimate of how well an item sells, from one scan to the next.
 - **Does it really sell?** Items in the Auction section get a dot from your scans: **green** sells fast, **yellow** slowly, **red** hardly ever.
 - **Old prices reminder**: when your last scan is more than 3 days old, the auction house reminds you and the Scan tab glows.
-- **Sell all** at merchants, plus optional **auto-sell of grey items**.
+- **Sell all** at merchants, plus optional **auto-sell of grey items**. Green items and recipes without a known auction price are left out: check them first.
 - **Buy back** the whole last sale in one click (it asks first, with the price). If you buy back an item Bags QoL sold, it is **always kept** from then on.
 - **Disenchant next**: one click disenchants the least valuable item of the Disenchant section.
 - **Disenchant summary**: hover the Disenchant title to see all the dusts, essences and shards you will get, with icons and their value.
