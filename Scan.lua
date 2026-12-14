@@ -753,7 +753,8 @@ waiter:SetScript("OnUpdate", function(self, elapsed)
     -- (book.whole: lastRows was read with these longer waits; before, it could be a cut list's)
     local book = ns.PriceBook()
     local short = not book.whole or n < SHORT * (book.lastRows or 0)
-    local done = grown and grown >= (short and SHORT_SETTLE or SETTLE)
+    local wait = short and SHORT_SETTLE or SETTLE
+    local done = grown and grown >= wait
     local nothing = not grown and now - math.max(s.started, s.lastData or 0) >= NOTHING
     if done or nothing or now - s.started >= LIMIT then
         self:Hide()
@@ -763,7 +764,9 @@ waiter:SetScript("OnUpdate", function(self, elapsed)
         StartReading()
         return
     end
-    if grown then
+    if grown and grown >= 4 then -- (nothing more for a while: say that it is still working)
+        SetStatus(("%s auctions, any more? %ds"):format(Num(n), math.ceil(wait - grown)))
+    elseif grown then
         SetStatus(("Receiving %s auctions..."):format(Num(n)))
     else
         SetStatus(("Waiting for the auction house... %ds"):format(math.floor(now - s.started)))
