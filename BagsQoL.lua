@@ -3400,7 +3400,7 @@ do
         if n.unknown > 0 then Row((loading or noDB) and "Quest not known yet" or "No quest known", n.unknown) end
         if loading then Row("Reading Questie's quests...", "", GREY)
         elseif noDB then Row("Install Questie to know more about them.", "", GREY) end
-        if sell > 0 then Row("Can sell: no quest needs them " .. Items(sell), ns.Money(sellValue), nil, GREEN) end
+        if sell > 0 then Row("Can sell: no known quest needs them " .. Items(sell), ns.Money(sellValue), nil, GREEN) end
         if #over > 0 then
             Row("Can destroy: no quest needs them", #over, nil, GREEN)
             y = y + 2

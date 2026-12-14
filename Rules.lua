@@ -118,6 +118,8 @@ for _, id in ipairs({ 2862, 2863, 2871, 7964, 12404, 18262, 23122, 211845, 28797
     3824, 3829 }) do                 -- Shadow Oil, Frost Oil
     WEAPON_BUFF[id] = MELEE_CLASSES
 end
+-- (never too low: the best stones and the only oils of their kind, and two strong ones that need level 1)
+local LAST_BUFF = { [12404] = true, [12643] = true, [3824] = true, [3829] = true, [287979] = true, [287980] = true }
 -- Low level, but nothing better replaces them: never "too low" for the classes that use them
 local ANY_CLASS = setmetatable({}, { __index = function() return true end })
 local STILL_GOOD = {
@@ -125,13 +127,15 @@ local STILL_GOOD = {
     -- Lesser Stoneshield, Dreamless Sleep, Jungle Remedy
     [2459] = ANY_CLASS, [5634] = ANY_CLASS, [6372] = ANY_CLASS, [3823] = ANY_CLASS, [9172] = ANY_CLASS,
     [9036] = ANY_CLASS, [4623] = ANY_CLASS, [12190] = ANY_CLASS, [2633] = ANY_CLASS,
+    -- (the same Swiftness and Free Action, needing level 1), Restorative
+    [287975] = ANY_CLASS, [288898] = ANY_CLASS, [287976] = ANY_CLASS, [9030] = ANY_CLASS,
     -- Holy, Shadow, Fire, Frost and Nature Protection
     [6051] = ANY_CLASS, [6048] = ANY_CLASS, [6049] = ANY_CLASS, [6050] = ANY_CLASS, [6052] = ANY_CLASS,
     -- Water Breathing (both), Water Walking, Detect Lesser Invisibility, Catseye, Detect Undead, Dream Vision
     [5996] = ANY_CLASS, [18294] = ANY_CLASS, [8827] = ANY_CLASS, [3828] = ANY_CLASS, [10592] = ANY_CLASS,
     [9154] = ANY_CLASS, [9197] = ANY_CLASS,
-    -- elixirs: Arcane, Greater Intellect, Fire Power, Sages; Greater Agility, Gift of Arthas
-    [9155] = MANA_CLASSES, [9179] = MANA_CLASSES, [6373] = MANA_CLASSES, [13447] = MANA_CLASSES,
+    -- elixirs: Arcane, Greater Intellect, Fire Power, Frost Power, Sages; Greater Agility, Gift of Arthas
+    [9155] = MANA_CLASSES, [9179] = MANA_CLASSES, [6373] = MANA_CLASSES, [17708] = { MAGE = true }, [13447] = MANA_CLASSES,
     [9187] = MELEE_CLASSES, [9088] = MELEE_CLASSES,
     -- food: Nightfin Soup, Runn Tum Tuber Surprise, Sagefish Delight; Grilled Squid, Dragonbreath Chili; Thistle Tea
     [13931] = MANA_CLASSES, [18254] = MANA_CLASSES, [21217] = MANA_CLASSES,
@@ -157,7 +161,7 @@ local TOOLS = {
     [285280] = { "Blacksmithing", "Engineering" }, [285281] = { "Blacksmithing", "Engineering" },
     [6219] = { "Engineering" }, [10498] = { "Engineering" }, [7148] = { "Engineering" }, [18587] = { "Engineering" },
     [260811] = { "Engineering", "Mining", "Skinning", "Blacksmithing" }, -- Gnomish Army Knife
-    [9149] = { "Alchemy" }, [13503] = { "Alchemy" }, [15846] = { "Leatherworking" }, [4471] = { "Cooking" },
+    [9149] = { "Alchemy" }, [13503] = { "Alchemy" }, [15846] = { "Leatherworking" }, [4471] = { "Cooking" }, [4470] = { "Cooking" },
 }
 -- Below this Cooking skill, meat is not worth keeping
 local COOKING_MIN = 25
@@ -596,6 +600,8 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
     if TOOLS[itemID] then
         local who, prof = ProfessionUser(TOOLS[itemID])
         if who == "you" then return "K", "Tool for your " .. prof .. ": kept.", 0 end
+        -- (another character's bags: a tool one of yours uses stays there)
+        if who and otherChar then return "K", ("Tool for %s's %s: kept."):format(who, prof), 0 end
     end
 
     if quality == 0 then
@@ -635,13 +641,15 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
         local de = (quality == 2 or quality == 3) and DisenchantValue(quality, itemLevel, classID, itemID) or nil
         local v, value, why = BestPrice(itemID, vendor, count, de, bound)
         if not usable and slots and not TOOLS[itemID] then why = "You can't use it. " .. why end
+        if quality < 2 then return v, why, value end -- (white gear: a vendor's, as ever)
         return Unsure(v, why, value, itemID, bound, bindType)
     end
 
     -- Weapon stones and oils: kept for the classes that use them, while they are not too low
     local buff = WEAPON_BUFF[itemID]
     if buff then
-        if buff[ctx.class] and not ((minLevel or 0) > 0 and minLevel < ctx.level - 20) then
+        local low = not LAST_BUFF[itemID] and (minLevel or 0) > 0 and minLevel < ctx.level - 20
+        if buff[ctx.class] and not low then
             return "K", "For your weapon: you can still use it.", 0
         end
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
