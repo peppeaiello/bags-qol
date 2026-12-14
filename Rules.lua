@@ -286,7 +286,8 @@ function ns.BeginScan(force)
     if next(ctx.skills) then ns.SaveMe(ctx.skills) end
     -- right after login the game may not know your faction yet: then read the prices again next time
     local faction = UnitFactionGroup("player")
-    ctx.book = (faction and ns.PriceBook) and ns.PriceBook().items or nil
+    local book = faction and ns.PriceBook and ns.PriceBook()
+    ctx.book, ctx.versions = book and book.items or nil, book and book.versions or nil
     if not faction or not ns.HasPrices() then contextAt = nil end
     ctx.alts = ReadAlts()
     ctx.class = select(2, UnitClass("player"))
@@ -314,14 +315,56 @@ function ns.HasPrices()
     return ctx.book ~= nil and next(ctx.book) ~= nil
 end
 
--- how many days old an item's price is (nil: no price)
-function ns.PriceAge(itemID)
-    local e = ctx.book and ctx.book[itemID]
-    if type(e) == "table" and e.t then return (time() - e.t) / 86400 end
+-- Green and blue gear comes in versions ("of the Eagle", "of the Champion"...) that share one item ID but not
+-- one price. On this client a version is a bonus ID in the item's link (the old suffix field stays empty):
+-- item : ID : enchant : 4 gems : suffix : unique : level : spec : modifiers : context : how many bonuses : bonuses...
+-- Returns "itemID:version", or nil for an item without versions.
+local NO_VERSION = { ["3524"] = true } -- a bonus that plain items have too
+function ns.Version(link)
+    local data = type(link) == "string" and link:match("item:([%-%d:]+)")
+    if not data then return nil end
+    local f, n = {}, 0
+    for v in (data .. ":"):gmatch("([^:]*):") do n = n + 1 f[n] = v end
+    local parts = {}
+    if f[7] and f[7] ~= "" and f[7] ~= "0" then parts[1] = "s" .. f[7] end
+    for i = 14, 13 + (tonumber(f[13]) or 0) do
+        local b = f[i]
+        if b and b ~= "" and not NO_VERSION[b] then parts[#parts + 1] = b end
+    end
+    if #parts == 0 then return nil end
+    table.sort(parts)
+    return f[1] .. ":" .. table.concat(parts, ",")
 end
 
-function ns.AuctionPrice(itemID)
-    local e = ctx.book and ctx.book[itemID]
+-- The auction price to use for an item: its entry { p = copper each, n = listed, t = time }, and for gear that
+-- comes in versions (link needed):
+--   "own": the price of this very version (at least MIN_LIKE listed)
+--   "few": the price of all its versions, because too few like it were listed; third result: those few's entry, if any
+--   "old": the price of all its versions, from a scan that didn't tell them apart yet
+-- (book: another price book than the one of the last refresh)
+ns.MIN_LIKE = 3
+function ns.PriceOf(itemID, link, book)
+    local items, versions = ctx.book, ctx.versions
+    if book then items, versions = book.items, book.versions end
+    local all = items and items[itemID]
+    if type(all) ~= "table" then return nil end
+    local key = ns.Version(link)
+    if not key then return all end
+    if type(versions) ~= "table" then return all, "old" end
+    local mine = versions[key]
+    if type(mine) == "table" and (mine.n or 0) >= ns.MIN_LIKE then return mine, "own" end
+    return all, "few", type(mine) == "table" and mine or nil
+end
+
+-- how many days old an item's price is (nil: no price)
+function ns.PriceAge(itemID, link)
+    local e = ns.PriceOf(itemID, link)
+    if e and e.t then return (time() - e.t) / 86400 end
+end
+
+-- (link: for gear, whose versions have their own prices)
+function ns.AuctionPrice(itemID, link)
+    local e = link and ns.PriceOf(itemID, link) or ctx.book and ctx.book[itemID]
     local p = type(e) == "table" and tonumber(e.p)
     if p and p > 0 then return p end
 end
@@ -426,20 +469,39 @@ local function Money(c)
 end
 ns.Money = Money
 
--- The best of vendor / auction / disenchant. Returns verdict, reason, value of the whole stack.
-local function BestPrice(itemID, vendor, count, de, bound)
+-- does the auction house pay clearly more than a vendor?
+local function AuctionWins(ah, vendor, count)
+    local net = ah * AUCTION_FACTOR
+    return (net - vendor) * count >= AUCTION_MIN_GAIN and net >= vendor * AUCTION_MIN_RATIO
+end
+
+-- gear whose auction price is not the one of its own version: say so
+local function VersionNote(itemID, link)
+    local _, state, few = ns.PriceOf(itemID, link)
+    if state == "old" then
+        return " That auction price is for all its versions: scan again for the price of this one."
+    elseif few then
+        return (" That auction price is for all its versions: only %d like this one listed, from %s."):format(few.n, Money(few.p))
+    elseif state == "few" then
+        return " That auction price is for all its versions: none or few like this one are listed."
+    end
+    return ""
+end
+
+-- The best of vendor / auction / disenchant. Returns verdict, value of the whole stack, reason.
+-- (link: only for gear, see ns.PriceOf)
+local function BestPrice(itemID, vendor, count, de, bound, link)
     -- no scan yet on this server: don't guess, keep it
     if not ns.HasPrices() then
         return "K", 0, "No auction prices yet: open the auction house and press \"Bags QoL: Scan\"."
     end
     -- a soulbound item can't go to the auction house, whatever its unbound copies sell for
-    local ah = (not bound) and ns.AuctionPrice(itemID) or nil
+    local ah = (not bound) and ns.AuctionPrice(itemID, link) or nil
     local best, bestValue, reason = "S", vendor * count, "Sells to a vendor for " .. Money(vendor * count) .. "."
-    local net = ah and ah * AUCTION_FACTOR
-    if net and (net - vendor) * count >= AUCTION_MIN_GAIN and net >= vendor * AUCTION_MIN_RATIO then
+    if ah and AuctionWins(ah, vendor, count) then
         best, bestValue = "A", ah * count
         reason = ("Auction house: about %s each, vendor only %s."):format(Money(ah), Money(vendor))
-        local age = ns.PriceAge(itemID)
+        local age = ns.PriceAge(itemID, link)
         if age and age > ns.OLD_DAYS then
             reason = reason .. (" (price %d days old: scan again)"):format(math.floor(age))
         end
@@ -477,7 +539,10 @@ function ns.SellOptions(link, bound)
     local itemID = tonumber(link:match("item:(%d+)"))
     bound = bound or bindType == 1
     local out = { vendor = sellPrice or 0, bound = bound }
-    out.ah = (not bound) and itemID and ns.AuctionPrice(itemID) or nil
+    out.ah = (not bound) and itemID and ns.AuctionPrice(itemID, link) or nil
+    -- the price is the one of all its versions, not of this one
+    local _, state = ns.PriceOf(itemID, link)
+    out.allVersions = out.ah and (state == "few" or state == "old") or nil
     out.ahNet = out.ah and out.ah * AUCTION_FACTOR or nil
 
     local band
@@ -498,7 +563,7 @@ function ns.SellOptions(link, bound)
         out.deNet = out.de and out.de * AUCTION_FACTOR or nil
     end
     if ns.HasPrices() and itemID then
-        out.best = BestPrice(itemID, out.vendor, 1, out.de, bound)
+        out.best = BestPrice(itemID, out.vendor, 1, out.de, bound, link)
     end
     return out
 end
@@ -533,6 +598,18 @@ ns.BIS_REASON = {
 -- bis: what ns.BisArrow says about it (nil for another character's items)
 -- Returns label, reason, value, loading, unsure (unsure: no auction price known, so it is never sold by itself)
 ---------------------------------------------------------------------------
+-- Gear with versions, of which only one or two like this one are listed, for clearly more than its label would give:
+-- Auction, to look at it there first (never sold or disenchanted on the price of the other versions)
+local function CheckVersion(v, why, value, itemID, bound, link, vendor, de)
+    if bound or not ns.AuctionPrice(itemID) then return v, why, value end
+    local _, _, few = ns.PriceOf(itemID, link)
+    if few and v ~= "A" and AuctionWins(few.p, math.max(vendor, v == "D" and de * AUCTION_FACTOR or 0), 1) then
+        return "A", ("Check its price at the auction house: only %d like this one listed, from %s. A vendor pays %s."):format(
+            few.n, Money(few.p), Money(vendor)), ns.AuctionPrice(itemID)
+    end
+    return v, why .. VersionNote(itemID, link), value
+end
+
 -- nobody listed it at your scans: the vendor may pay far less than players do
 local function Unsure(v, why, value, itemID, bound, bindType)
     if v == "S" and not bound and bindType ~= 1 and bindType ~= 4 and ns.HasPrices() and not ns.AuctionPrice(itemID) then
@@ -639,7 +716,8 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
         end
         if quality >= 4 then return "K", "Epic: decide yourself.", 0 end
         local de = (quality == 2 or quality == 3) and DisenchantValue(quality, itemLevel, classID, itemID) or nil
-        local v, value, why = BestPrice(itemID, vendor, count, de, bound)
+        local v, value, why = BestPrice(itemID, vendor, count, de, bound, link)
+        v, why, value = CheckVersion(v, why, value, itemID, bound, link, vendor, de)
         if not usable and slots and not TOOLS[itemID] then why = "You can't use it. " .. why end
         if quality < 2 then return v, why, value end -- (white gear: a vendor's, as ever)
         return Unsure(v, why, value, itemID, bound, bindType)

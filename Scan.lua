@@ -141,7 +141,8 @@ local function SnapPrice(snap)
 end
 ns.MarketPrice, ns.SnapPrice = MarketPrice, SnapPrice
 
--- This server and faction's prices: { at = time of the last scan, items = { [itemID] = { p = copper each, n = listed, t = time } } }
+-- This server and faction's prices: { at = time of the last scan, items = { [itemID] = { p = copper each, n = listed, t = time } },
+-- versions = { ["itemID:version"] = the same, for gear that comes in versions: see ns.Version } }
 function ns.PriceBook()
     local db = Store()
     local faction = UnitFactionGroup("player")
@@ -545,6 +546,7 @@ local function Finish(found, rows, snaps, watch)
 
     local now = time()
     local count = 0
+    local versions = {} -- (of this scan)
     -- a list much shorter than the last one is a cut one: its prices (too high, the cheap auctions are missing)
     -- only fill in for items that have none. Twice about the same length: the auction house did shrink.
     local short = rows > 0 and rows < SHORT * (book.lastRows or 0)
@@ -553,7 +555,22 @@ local function Finish(found, rows, snaps, watch)
         if not short or not book.items[id] then
             book.items[id] = { p = e.p, n = e.n, t = now }
         end
+        for key, v in pairs(e.versions or {}) do
+            -- too few to set a price: kept only when they cost clearly more than the rest (the saved file stays small)
+            if v.n >= ns.MIN_LIKE or v.p > e.p * 1.2 then versions[key] = { p = v.p, n = v.n, t = now } end
+        end
         count = count + 1
+    end
+    -- versions come and go: a whole scan replaces them all, one stopped in the middle only adds to them
+    if count > 0 and not short then
+        if scan and (scan.closed or scan.partial) then
+            if book.versions then
+                for key, v in pairs(versions) do book.versions[key] = v end
+            end
+        elseif next(versions) then -- (none at all: the game gave no links, so nothing is known about versions)
+            book.versions = versions
+        end
+        if scan and scan.links then book.links = { n = scan.links, missed = scan.noLinks } end -- (to check a scan)
     end
     if count > 0 and not (scan and (scan.closed or scan.partial)) then book.shortRows = short and rows or nil end
     -- compare with the previous scan only when this one is complete: a cut-short scan (window closed while
@@ -595,12 +612,40 @@ end
 local BUDGET_MS = 4   -- time spent reading per frame
 local BLOCK = 250     -- rows read between two clock checks
 local GetRow = A and A.GetReplicateItemInfo
+local GetLink = A and A.GetReplicateItemLink
+local GetKind = C_Item and C_Item.GetItemInfoInstant
+
+-- counts an auction under its version too, for gear that has versions
+local function AddVersion(s, e, i, itemID, unit, count)
+    if e.gear == nil then -- (asked once per item)
+        local class = GetKind and select(6, GetKind(itemID))
+        e.gear = class == 2 or class == 4
+    end
+    if not (e.gear and GetLink) then return end
+    local ok, link = pcall(GetLink, i)
+    if not ok or type(link) ~= "string" then s.noLinks = s.noLinks + 1 return end
+    s.links = s.links + 1
+    local key = s.keys[link]
+    if key == nil then
+        key = ns.Version(link) or false
+        s.keys[link] = key
+    end
+    if not key then return end
+    e.versions = e.versions or {}
+    local v = e.versions[key]
+    if not v then
+        v = { n = 0, units = {} }
+        e.versions[key] = v
+    end
+    v.n = v.n + count
+    v.units[unit] = (v.units[unit] or 0) + count
+end
 
 local function ReadRows(s, from, to)
     local found = s.found
     for i = from, to do
         s.pos = i -- the row being read: if it fails, reading resumes after it
-        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = GetRow(i)
+        local _, _, count, quality, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = GetRow(i)
         if not itemID then s.missed = s.missed + 1 end
         if itemID and buyout and buyout > 0 and count and count > 0 then
             local unit = math.floor(buyout / count + 0.5)
@@ -617,6 +662,7 @@ local function ReadRows(s, from, to)
             end
             e.n = e.n + count
             e.units[unit] = (e.units[unit] or 0) + count
+            if (quality or 0) >= 2 then AddVersion(s, e, i, itemID, unit, count) end
         end
     end
 end
@@ -648,7 +694,12 @@ reader:SetScript("OnUpdate", function(self)
     while s.i >= s.n and not s.priced and debugprofilestop() - start < BUDGET_MS do
         local id, e = next(s.found, s.lastPriced)
         s.lastPriced = id
-        if id then e.p, e.units = MarketPrice(e.units, e.n), nil else s.priced = true end
+        if id then
+            e.p, e.units = MarketPrice(e.units, e.n), nil
+            for _, v in pairs(e.versions or {}) do v.p, v.units = MarketPrice(v.units, v.n), nil end
+        else
+            s.priced = true
+        end
     end
     if s.priced then
         self:Hide()
@@ -664,6 +715,7 @@ local function StartReading()
     n = ok and tonumber(n) or 0
     if n <= 0 then Finish({}, 0) return end
     s.reading, s.n, s.i, s.found, s.missed = true, n, 0, {}, 0
+    s.keys, s.links, s.noLinks = {}, 0, 0 -- keys: link -> its version (false: none)
     s.watch, s.snaps = WatchList(), {}
     SetStatus("Reading 0%")
     reader:Show()

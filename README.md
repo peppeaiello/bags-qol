@@ -33,7 +33,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 ### Selling and the auction house
 - **One scan for all your characters** of the same server and faction: they share prices and price history.
 - **Built-in auction house scan**: press **Bags QoL: Scan** at the auction house. It reads the whole auction house in a few minutes, so keep the window open until it says Done (the game allows one full scan about every 15 minutes).
-- **Auction price** in every item tooltip, each and for the whole stack, and how long ago your scans found it.
+- **Auction price** in every item tooltip, each and for the whole stack, and how long ago your scans found it. Gear "of the Eagle", "of the Champion" and so on has **a price for each version**.
 - **Vendor vs auction vs disenchant** in the tooltip of green and blue gear: what disenchanting gives, what each option pays, and which one **pays most**.
 - **Vendor price of one and of the whole stack**, and a clear note on soulbound items that can't go on the auction house.
 - All Bags QoL lines sit together in the item tooltip, under a gold **Bags QoL** title.

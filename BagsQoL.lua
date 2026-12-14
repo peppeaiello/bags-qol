@@ -1346,7 +1346,7 @@ local function Judge(e, info, isQuest, questID, otherChar)
         e.verdict, e.manual = manual, true
         e.reason = "You chose this label yourself."
         local vendor = select(11, ns.GetInfo(info.hyperlink or info.itemID)) or 0
-        local ah = not info.isBound and ns.AuctionPrice(info.itemID) -- (a soulbound one can't be auctioned)
+        local ah = not info.isBound and ns.AuctionPrice(info.itemID, info.hyperlink) -- (a soulbound one can't be auctioned)
         e.value = (manual == "A" and ah and ah * (info.stackCount or 1)) or vendor * (info.stackCount or 1)
         if manual == "D" then
             -- worth in materials, like the automatic Disenchant label (0 when it can't be disenchanted)
@@ -4156,15 +4156,18 @@ local function AddVerdictLines(tooltip)
     -- the auction house market for it, from your scans
     local id = e.info and e.info.itemID
     local book = id and ns.PriceBook and ns.PriceBook()
-    local price = book and book.items[id]
+    local price, version, few
+    if book then price, version, few = ns.PriceOf(id, e.info.hyperlink, book) end
     -- the auction price found by your scans (each, and for the whole stack), on every label, Keep included
     if price and tonumber(price.p) and price.p > 0 then
         local n = e.info.stackCount or 1
         local txt = ns.Money(price.p) .. " each"
         if n > 1 then txt = txt .. "  (" .. ns.Money(price.p * n) .. ")" end
         local when = price.t and (" |cff999999" .. Ago(price.t) .. "|r") or "" -- (when your scans last found it)
-        tooltip:AddDoubleLine("Auction price" .. when, txt, 0.6, 0.8, 1, 1, 1, 1)
+        local what = (version == "few" or version == "old") and "Auction price, all versions" or "Auction price"
+        tooltip:AddDoubleLine(what .. when, txt, 0.6, 0.8, 1, 1, 1, 1)
     end
+    if few then tooltip:AddDoubleLine(("Like this one: %d listed"):format(few.n), "from " .. ns.Money(few.p), 0.6, 0.8, 1, 1, 1, 1) end
     if price and price.n then
         if book.at and price.t and price.t < book.at then
             tooltip:AddLine("Not listed at the last scan.", 0.6, 0.8, 1)
@@ -4189,8 +4192,8 @@ local function AddVerdictLines(tooltip)
         tooltip:AddDoubleLine("Sells: " .. LIQ_TEXT[liq.level], ("~%s gone a day, %d listed"):format(per, liq.listed),
             lc[1], lc[2], lc[3], 1, 1, 1)
     end
-    -- how the price moved between your scans (8, 12 and 24 hours)
-    local average = id and ns.AveragePrice and ns.AveragePrice(id)
+    -- how the price moved between your scans (8, 12 and 24 hours); for gear with versions it would mix them all
+    local average = id and not version and ns.AveragePrice and ns.AveragePrice(id)
     if average then
         local txt, pct = ns.Money(average.avg), average.pct
         if pct then
@@ -4208,7 +4211,7 @@ local function AddVerdictLines(tooltip)
             elseif pct <= -ns.GOOD_PCT then tooltip:AddLine("Cheaper than usual: wait if you can.", 1, 0.6, 0.3) end
         end
     end
-    local trend = id and ns.PriceTrend and ns.PriceTrend(id)
+    local trend = id and not version and ns.PriceTrend and ns.PriceTrend(id)
     if trend then
         local parts = {}
         for _, wnd in ipairs(trend.windows) do
@@ -4382,7 +4385,7 @@ local function AddSellLines(tooltip)
     if o.bound then
         tooltip:AddDoubleLine("Auction", "soulbound", 0.8, 0.8, 0.8, 0.6, 0.6, 0.6)
     else
-        tooltip:AddDoubleLine("Auction (after cut)", o.ahNet and ("~" .. M(o.ahNet)) or "no price", 0.8, 0.8, 0.8, 1, 1, 1)
+        tooltip:AddDoubleLine(o.allVersions and "Auction, all versions (after cut)" or "Auction (after cut)", o.ahNet and ("~" .. M(o.ahNet)) or "no price", 0.8, 0.8, 0.8, 1, 1, 1)
     end
     if o.deNet then
         tooltip:AddDoubleLine("Disenchant (after cut)", "~" .. M(o.deNet), 0.8, 0.8, 0.8, 1, 1, 1)
