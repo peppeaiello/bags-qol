@@ -11,5 +11,7 @@
 ## DefaultState: enabled
 
 Scan.lua
+Data_Professions.lua
+Data_Money.lua
 Rules.lua
 BagsQoL.lua

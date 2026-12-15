@@ -87,16 +87,8 @@ local RECIPE_PROFESSION = {
     [1] = "Leatherworking", [2] = "Tailoring", [3] = "Engineering", [4] = "Blacksmithing",
     [5] = "Cooking", [6] = "Alchemy", [7] = "First Aid", [8] = "Enchanting", [9] = "Fishing",
 }
--- Cloth: the skill where it starts being used. Kept only when it's within reach of your skill.
-local CLOTH_TIER = {
-    [2589] = 1, [2996] = 1, [2320] = 1,          -- Linen, Bolt of Linen, Coarse Thread
-    [2592] = 75, [2997] = 75, [2321] = 75,       -- Wool, Bolt of Wool, Fine Thread
-    [4306] = 125, [4305] = 125, [4291] = 125,    -- Silk, Bolt of Silk, Silken Thread
-    [4338] = 175, [4339] = 175, [8343] = 175,    -- Mageweave, Bolt of Mageweave, Heavy Silken Thread
-    [14047] = 250, [14048] = 250, [14341] = 250, -- Runecloth, Bolt of Runecloth, Rune Thread
-    [14256] = 250, [14342] = 250,                -- Felcloth, Mooncloth
-}
-local REACH = 75 -- keep cloth up to your skill + 75
+-- (the two tables above are only for materials the game's recipes don't name: see Data_Professions.lua)
+local REACH = 75 -- a material is kept when its first skill-up is within your skill + 75
 -- Dyes, bleach and salt: used by Tailoring and Leatherworking
 local DYES = {
     [2604] = true, [2605] = true, [4340] = true, [4341] = true, [4342] = true, [6260] = true,
@@ -161,32 +153,20 @@ local TOOLS = {
     [285280] = { "Blacksmithing", "Engineering" }, [285281] = { "Blacksmithing", "Engineering" },
     [6219] = { "Engineering" }, [10498] = { "Engineering" }, [7148] = { "Engineering" }, [18587] = { "Engineering" },
     [260811] = { "Engineering", "Mining", "Skinning", "Blacksmithing" }, -- Gnomish Army Knife
+    [6218] = { "Enchanting" }, [6339] = { "Enchanting" }, [11130] = { "Enchanting" }, [11145] = { "Enchanting" },
+    [16207] = { "Enchanting" }, -- Runed Copper, Silver, Golden, Truesilver and Arcanite Rods
     [9149] = { "Alchemy" }, [13503] = { "Alchemy" }, [15846] = { "Leatherworking" }, [4471] = { "Cooking" }, [4470] = { "Cooking" },
 }
 -- Below this Cooking skill, meat is not worth keeping
 local COOKING_MIN = 25
 
 ---------------------------------------------------------------------------
--- Disenchanting: what an item gives, by item level (classic table)
--- { max item level, dust, dust count, essence, essence count, shard }
+-- Disenchanting: what an item gives comes from Data_Money.lua (ns.Disenchant)
 -- (on WoW Forever any Enchanting skill disenchants any item, as in the original game)
 ---------------------------------------------------------------------------
-local DE_BANDS = {
-    { 15, 10940, 1.5, 10938, 1.5, 10978 },
-    { 20, 10940, 2.5, 10939, 1.5, 10978 },
-    { 25, 10940, 5.0, 10998, 1.5, 10978 },
-    { 30, 11083, 1.5, 11082, 1.5, 11084 },
-    { 35, 11083, 3.5, 11134, 1.5, 11138 },
-    { 40, 11137, 1.5, 11135, 1.5, 11139 },
-    { 45, 11137, 3.5, 11174, 1.5, 11177 },
-    { 50, 11176, 1.5, 11175, 1.5, 11178 },
-    { 55, 11176, 3.5, 16202, 1.5, 14343 },
-    { 60, 16204, 1.5, 16203, 1.5, 14344 },
-    { 999, 16204, 3.5, 16203, 2.5, 14344 },
-}
 -- Green weapons of item level 21 to 30: sources disagree on their essence (Astral, or still Greater Magic).
 -- A disenchant can't be undone, so the cheaper of the two is counted.
-local GREATER_MAGIC = 10939
+local GREATER_MAGIC, ASTRAL = 10939, { [10998] = true, [11082] = true }
 
 ---------------------------------------------------------------------------
 -- Context, read once per refresh
@@ -407,52 +387,90 @@ function ns.LearnNoDisenchant(itemID, lowSkill)
     BagsQoLDB.noDE[itemID] = not lowSkill or (ctx.skills and ctx.skills["Enchanting"]) or 0
 end
 
-local function Essence(band, quality, classID)
-    local id = band[4]
-    if quality == 2 and classID == 2 and (band[1] == 25 or band[1] == 30) then
-        local a, b = ns.AuctionPrice(id), ns.AuctionPrice(GREATER_MAGIC)
-        if b and (not a or b < a) then id = GREATER_MAGIC end
+-- What disenchanting an item gives: { { id, chance, count }, ... }, or nil when it can't be told
+-- (shields and off-hand items give what weapons give)
+local function DisenchantRows(quality, itemLevel, classID, equipLoc)
+    local kind = (quality == 3 and 3) or (quality == 4 and 4) or (quality == 2 and ((classID == 2
+        or equipLoc == "INVTYPE_SHIELD" or equipLoc == "INVTYPE_HOLDABLE") and 2 or 1)) or nil
+    if not (kind and itemLevel and ns.Disenchant) then return nil end
+    for _, row in ipairs(ns.Disenchant) do
+        if row[1] == kind and itemLevel <= row[2] then
+            local out = {}
+            for i = 3, #row - 2, 3 do
+                local id = row[i]
+                if kind == 2 and ASTRAL[id] then
+                    local a, b = ns.AuctionPrice(id), ns.AuctionPrice(GREATER_MAGIC)
+                    if b and (not a or b < a) then id = GREATER_MAGIC end
+                end
+                out[#out + 1] = { id = id, chance = row[i + 1], count = row[i + 2] }
+            end
+            return out
+        end
     end
-    return id
 end
 
-local function DisenchantValue(quality, itemLevel, classID, itemID)
-    if not ctx.skills["Enchanting"] or not itemLevel or ns.NoDisenchant(itemID) then return nil end
-    local band
-    for _, b in ipairs(DE_BANDS) do
-        if itemLevel <= b[1] then band = b break end
-    end
-    if not band then return nil end
-    local dust = (ns.AuctionPrice(band[2]) or 0) * band[3]
-    local ess = (ns.AuctionPrice(Essence(band, quality, classID)) or 0) * band[5]
-    local shard = ns.AuctionPrice(band[6]) or 0
-    local value
-    if quality == 3 then
-        value = shard
-    elseif classID == 2 then
-        value = 0.20 * dust + 0.75 * ess + 0.05 * shard
-    else
-        value = 0.75 * dust + 0.20 * ess + 0.05 * shard
+local function DisenchantValue(quality, itemLevel, classID, itemID, equipLoc)
+    if not ctx.skills["Enchanting"] or ns.NoDisenchant(itemID) then return nil end
+    local value = 0
+    for _, r in ipairs(DisenchantRows(quality, itemLevel, classID, equipLoc) or {}) do
+        value = value + (ns.AuctionPrice(r.id) or 0) * r.chance * r.count
     end
     if value > 0 then return value end
 end
 
 -- Who can use these materials or this recipe: "you", an alt's name, or nil (notMe: only your alts)
-local function ProfessionUser(profs, cloth, notMe)
+local function ProfessionUser(profs, notMe)
     for _, prof in ipairs(profs) do
         local skill = not notMe and ctx.skills[prof]
-        if skill and (not cloth or cloth <= skill + REACH) then
+        if skill then
             if prof ~= "Cooking" or skill >= COOKING_MIN then return "you", prof end
         end
     end
     for _, alt in ipairs(ctx.alts) do
         for _, prof in ipairs(profs) do
             local skill = alt.profs[prof]
-            if skill and (not cloth or cloth <= skill + REACH) then
+            if skill then
                 if prof ~= "Cooking" or skill >= COOKING_MIN then return alt.name, prof end
             end
         end
     end
+end
+
+-- Which professions use a material, from the game's recipes (Data_Professions.lua): { { profession, first
+-- skill-up, last skill-up }, ... }, or nil when no recipe names it
+local function Uses(itemID)
+    local data = ns.REAGENT_USE and ns.REAGENT_USE[itemID]
+    if not data then return nil end
+    local out = {}
+    for line, y, g in data:gmatch("(%d+),(%d+),(%d+)") do
+        local name = ns.PROF_NAME[tonumber(line)]
+        if name then out[#out + 1] = { name, tonumber(y), tonumber(g) } end
+    end
+    return out
+end
+
+-- Who can use this material: "you" or an alt's name, the profession, and the skill where it starts giving
+-- skill-ups. A profession counts until it is past the material's last skill-up, once the first is within reach.
+local function MaterialUser(uses)
+    local function Fits(skill, u)
+        return skill and skill <= u[3] and u[2] <= skill + REACH and (u[1] ~= "Cooking" or skill >= COOKING_MIN)
+    end
+    for _, u in ipairs(uses) do
+        if Fits(ctx.skills[u[1]], u) then return "you", u[1], u[2] end
+    end
+    for _, alt in ipairs(ctx.alts) do
+        for _, u in ipairs(uses) do
+            if Fits(alt.profs[u[1]], u) then return alt.name, u[1], u[2] end
+        end
+    end
+end
+
+-- What a vendor always sells an item for, each (Data_Money.lua): nil when none does, or only some
+-- (limited stock, seasonal events)
+function ns.VendorPrice(itemID)
+    local v = ns.VendorBuy and ns.VendorBuy[itemID]
+    if not v or v % 2 == 1 or math.floor(v / 4) % 2 == 1 then return nil end
+    return math.floor(v / 64) / ((ns.VendorStack and ns.VendorStack[itemID]) or 1)
 end
 
 -- Do you already know what this recipe teaches? (the game says so in the recipe's tooltip)
@@ -520,10 +538,14 @@ local function BestPrice(itemID, vendor, count, de, bound, link)
     end
     -- a soulbound item can't go to the auction house, whatever its unbound copies sell for
     local ah = (not bound) and ns.AuctionPrice(itemID, link) or nil
+    -- nobody pays more at the auction house than what a vendor always sells it for
+    local buy = ah and ns.VendorPrice(itemID)
+    if buy and ah > buy then ah = buy else buy = nil end
     local best, bestValue, reason = "S", vendor * count, "Sells to a vendor for " .. Money(vendor * count) .. "."
     if ah and AuctionWins(ah, vendor, count) then
         best, bestValue = "A", ah * count
         reason = ("Auction house: about %s each, vendor only %s."):format(Money(ah), Money(vendor))
+        if buy then reason = reason .. " (what a vendor sells it for)" end
         local age = ns.PriceAge(itemID, link)
         if age and age > ns.OLD_DAYS then
             reason = reason .. (" (price %d days old: scan again)"):format(math.floor(age))
@@ -538,6 +560,7 @@ local function BestPrice(itemID, vendor, count, de, bound, link)
             reason = ("Disenchanting gives about %s in materials, more than selling it."):format(Money(de))
         end
     end
+    if buy and best == "S" then reason = reason .. (" A vendor sells it for %s: the auction house pays no more."):format(Money(buy)) end
     if best == "S" and vendor == 0 then
         if ah then
             return "A", ah * count, "No vendor price, but it sells on the auction house."
@@ -554,7 +577,7 @@ end
 ---------------------------------------------------------------------------
 function ns.SellOptions(link, bound)
     if not link then return nil end
-    local name, _, quality, itemLevel, _, _, _, _, _, _, sellPrice, classID, _, bindType = GetInfo(link)
+    local name, _, quality, itemLevel, _, _, _, _, equipLoc, _, sellPrice, classID, _, bindType = GetInfo(link)
     if not name or not (classID == 2 or classID == 4) or not (quality == 2 or quality == 3) or not itemLevel then
         return nil
     end
@@ -568,21 +591,11 @@ function ns.SellOptions(link, bound)
     out.allVersions = out.ah and (state == "few" or state == "old") or nil
     out.ahNet = out.ah and out.ah * AUCTION_FACTOR or nil
 
-    local band
-    for _, b in ipairs(DE_BANDS) do
-        if itemLevel <= b[1] then band = b break end
-    end
-    if band and ctx.skills and ctx.skills["Enchanting"] and not ns.NoDisenchant(itemID) then
-        local dustP, essP, shardP
-        if quality == 3 then dustP, essP, shardP = 0, 0, 1
-        elseif classID == 2 then dustP, essP, shardP = 0.20, 0.75, 0.05
-        else dustP, essP, shardP = 0.75, 0.20, 0.05 end
-        out.rows = {}
-        if dustP > 0 then table.insert(out.rows, { id = band[2], count = band[3], chance = dustP, price = ns.AuctionPrice(band[2]) }) end
-        local ess = Essence(band, quality, classID)
-        if essP > 0 then table.insert(out.rows, { id = ess, count = band[5], chance = essP, price = ns.AuctionPrice(ess) }) end
-        table.insert(out.rows, { id = band[6], count = 1, chance = shardP, price = ns.AuctionPrice(band[6]) })
-        out.de = DisenchantValue(quality, itemLevel, classID, itemID)
+    local rows = DisenchantRows(quality, itemLevel, classID, equipLoc)
+    if rows and ctx.skills and ctx.skills["Enchanting"] and not ns.NoDisenchant(itemID) then
+        out.rows = rows
+        for _, r in ipairs(rows) do r.price = ns.AuctionPrice(r.id) end
+        out.de = DisenchantValue(quality, itemLevel, classID, itemID, equipLoc)
         out.deNet = out.de and out.de * AUCTION_FACTOR or nil
     end
     if ns.HasPrices() and itemID then
@@ -741,7 +754,7 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
             end
         end
         if quality >= 4 then return "K", "Epic: decide yourself.", 0 end
-        local de = (quality == 2 or quality == 3) and DisenchantValue(quality, itemLevel, classID, itemID) or nil
+        local de = (quality == 2 or quality == 3) and DisenchantValue(quality, itemLevel, classID, itemID, equipLoc) or nil
         local v, value, why = BestPrice(itemID, vendor, count, de, bound, link)
         v, why, value = CheckVersion(v, why, value, itemID, bound, link, vendor, de)
         if not usable and slots and not TOOLS[itemID] then why = "You can't use it. " .. why end
@@ -796,14 +809,20 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
     end
 
     -- Trade goods
-    if classID == 7 then
-        local profs = GOODS_PROFESSION[subclassID]
-        if not profs and DYES[itemID] then profs = { "Tailoring", "Leatherworking" } end
-        if profs then
-            local who, prof = ProfessionUser(profs, CLOTH_TIER[itemID])
-            if who == "you" then return "K", "Used by your " .. prof .. ".", 0 end
-            if who then return "K", ("Used by %s's %s: mail it."):format(who, prof), 0 end
+    -- (and other materials the game's recipes use)
+    local uses = Uses(itemID)
+    if classID == 7 or (uses and (classID == 5 or classID == 15)) then
+        local who, prof, from
+        if uses then
+            who, prof, from = MaterialUser(uses)
+        else
+            local profs = GOODS_PROFESSION[subclassID]
+            if not profs and DYES[itemID] then profs = { "Tailoring", "Leatherworking" } end
+            if profs then who, prof = ProfessionUser(profs) end
         end
+        local later = from and who == "you" and from > (ctx.skills[prof] or 0) and (" (from skill %d)"):format(from) or ""
+        if who == "you" then return "K", "Used by your " .. prof .. later .. ".", 0 end
+        if who then return "K", ("Used by %s's %s: mail it."):format(who, prof), 0 end
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
         return v, "No profession of yours uses it. " .. why, value
     end
@@ -812,11 +831,12 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
     if classID == 9 then
         -- books (subclass 0): class books and grimoires (your demons' spells) are kept
         if subclassID == 0 then return "K", "Book or grimoire: kept.", 0 end
-        local prof = RECIPE_PROFESSION[subclassID]
+        local taught = ns.RECIPE_ITEM and ns.RECIPE_ITEM[itemID]
+        local prof = taught and ns.PROF_NAME[tonumber(taught:match("^(%d+)"))] or RECIPE_PROFESSION[subclassID]
         if prof then
             local who = ProfessionUser({ prof })
             local known = who == "you" and KnowsRecipe(itemID)
-            if known then who = not bound and ProfessionUser({ prof }, nil, true) or nil end
+            if known then who = not bound and ProfessionUser({ prof }, true) or nil end
             if who == "you" then return "K", "Recipe for your " .. prof .. ".", 0 end
             if who then return "K", ("Recipe for %s's %s: mail it."):format(who, prof), 0 end
             if known then

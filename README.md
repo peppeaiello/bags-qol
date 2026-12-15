@@ -78,3 +78,5 @@ Found a bug or have an idea? Leave a comment on the CurseForge page. Please say 
 
 ## License
 GPL-3.0. See [LICENSE](LICENSE).
+
+The recipes come from the game's own files. The disenchant table and the vendor lists come from the [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPL-3.0). World of Warcraft content belongs to Blizzard Entertainment.

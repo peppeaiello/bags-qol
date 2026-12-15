@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- New: Bags QoL now knows every profession recipe of WoW Forever, read from the game's own files, its new recipes included. A material is kept while one of your professions (or your other characters') still gets skill-ups from it, and its first skill-up is within 75 points of your skill: Runecloth for Tailoring from 210, Kingsblood for an Enchanting glove enchant, pearls, gems, spices and many more. Materials you are past, like Bolt of Linen for a Tailoring of 143, go by price.
+- Disenchant uses the original game's table: shields and off-hand items give what weapons give, and the best items give 2 essences, not 2.5.
+- An item vendors always sell is never valued above their price, wherever the auction house lists it.
 - New: green and blue gear is priced by its own version. "Of the Eagle" and "of the Champion" share one item but not one price: each now has its own, when at least 3 like it are listed. With fewer, the tooltip says that the price is for all its versions, and gear goes to Auction, to check it first, when the few like it cost clearly more. Scan once to get the new prices.
 - The best food and drink (level 45) is no longer "too low" from level 56. Potions, elixirs and food that nothing better replaces are kept too, for the classes that use them: Free Action, Invisibility, Swiftness, the protection potions, Arcane Elixir, Nightfin Soup and others.
 - Quest items no known quest asks for, like Darkmoon cards, now say "Can sell" with their auction price. They stay in Quest and are never sold for you.
