@@ -441,36 +441,45 @@ end
 local function Uses(itemID)
     local data = ns.REAGENT_USE and ns.REAGENT_USE[itemID]
     if not data then return nil end
+    -- { profession, yellow, grey, yellow, grey, ... }: the skill spans where it gives skill-ups
     local out = {}
-    for line, y, g in data:gmatch("(%d+),(%d+),(%d+)") do
-        local name = ns.PROF_NAME[tonumber(line)]
-        if name then out[#out + 1] = { name, tonumber(y), tonumber(g) } end
+    for part in data:gmatch("[^;]+") do
+        local u = {}
+        for n in part:gmatch("%d+") do u[#u + 1] = tonumber(n) end
+        u[1] = ns.PROF_NAME[u[1]]
+        if u[1] then out[#out + 1] = u end
     end
     return out
 end
 
 -- Who can use this material: "you" or an alt's name, the profession, and the skill where it starts giving
--- skill-ups. A profession counts until it is past the material's last skill-up, once the first is within reach.
+-- skill-ups. A profession counts while the next span of skill-ups is within reach and not yet behind it.
 local function MaterialUser(uses)
-    local function Fits(skill, u)
-        return skill and skill <= u[3] and u[2] <= skill + REACH and (u[1] ~= "Cooking" or skill >= COOKING_MIN)
+    local function Fits(skill, u) -- (returns where that span starts)
+        if not skill or (u[1] == "Cooking" and skill < COOKING_MIN) then return nil end
+        for k = 2, #u - 1, 2 do
+            if skill <= u[k + 1] then return u[k] <= skill + REACH and u[k] or nil end
+        end
     end
     for _, u in ipairs(uses) do
-        if Fits(ctx.skills[u[1]], u) then return "you", u[1], u[2] end
+        local from = Fits(ctx.skills[u[1]], u)
+        if from then return "you", u[1], from end
     end
     for _, alt in ipairs(ctx.alts) do
         for _, u in ipairs(uses) do
-            if Fits(alt.profs[u[1]], u) then return alt.name, u[1], u[2] end
+            local from = Fits(alt.profs[u[1]], u)
+            if from then return alt.name, u[1], from end
         end
     end
 end
 
 -- What a vendor always sells an item for, each (Data_Money.lua): nil when none does, or only some
--- (limited stock, seasonal events)
+-- (limited stock, seasonal events), or only the other faction's vendors
 function ns.VendorPrice(itemID)
     local v = ns.VendorBuy and ns.VendorBuy[itemID]
     if not v or v % 2 == 1 or math.floor(v / 4) % 2 == 1 then return nil end
-    return math.floor(v / 64) / ((ns.VendorStack and ns.VendorStack[itemID]) or 1)
+    if math.floor(v / (UnitFactionGroup("player") == "Horde" and 128 or 64)) % 2 == 1 then return nil end
+    return math.floor(v / 256) / ((ns.VendorStack and ns.VendorStack[itemID]) or 1)
 end
 
 -- Do you already know what this recipe teaches? (the game says so in the recipe's tooltip)
@@ -811,12 +820,12 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
 
     -- Trade goods
     -- (and other materials the game's recipes use)
+    -- (reagents and misc items count only when a profession of yours uses them: else the rules below judge them)
     local uses = Uses(itemID)
-    if classID == 7 or (uses and (classID == 5 or classID == 15)) then
-        local who, prof, from
-        if uses then
-            who, prof, from = MaterialUser(uses)
-        else
+    local who, prof, from
+    if uses then who, prof, from = MaterialUser(uses) end
+    if classID == 7 or who then
+        if not uses then
             local profs = GOODS_PROFESSION[subclassID]
             if not profs and DYES[itemID] then profs = { "Tailoring", "Leatherworking" } end
             if profs then who, prof = ProfessionUser(profs) end

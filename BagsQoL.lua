@@ -1347,6 +1347,7 @@ local function Judge(e, info, isQuest, questID, otherChar)
         e.reason = "You chose this label yourself."
         local vendor = select(11, ns.GetInfo(info.hyperlink or info.itemID)) or 0
         local ah = not info.isBound and ns.AuctionPrice(info.itemID, info.hyperlink) -- (a soulbound one can't be auctioned)
+        if ah and ns.VendorPrice and (ns.VendorPrice(info.itemID) or ah) < ah then ah = ns.VendorPrice(info.itemID) end -- (no more than vendors ask)
         e.value = (manual == "A" and ah and ah * (info.stackCount or 1)) or vendor * (info.stackCount or 1)
         if manual == "D" then
             -- worth in materials, like the automatic Disenchant label (0 when it can't be disenchanted)
