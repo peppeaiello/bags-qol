@@ -564,14 +564,16 @@ local function Finish(found, rows, snaps, watch)
         and not (book.shortRows and math.abs(rows - book.shortRows) <= 0.2 * book.shortRows)
     for id, e in pairs(found) do
         -- auctions are missing, or the game didn't give all the links: there may be more of each version
-        local unknown = e.gear and (short or partial or e.missed) and true or nil
+        -- (true: anything may be missing; a number: that many of its auctions came without a link)
+        local unknown = e.gear and ((short or partial) and true or e.missed) or nil
         if not short or not book.items[id] then
             book.items[id] = { p = e.p, n = e.n, t = now, u = unknown }
         end
         for key, v in pairs(e.versions or {}) do
             local old = had[key]
             -- (a price made by enough of them is not replaced by a few from such a scan)
-            if v.n >= ns.MIN_LIKE or not unknown or not old or old.n < ns.MIN_LIKE
+            if v.n >= ns.MIN_LIKE or not unknown or (unknown ~= true and v.n + unknown < ns.MIN_LIKE)
+                or not old or old.n < ns.MIN_LIKE
                 or now - (old.t or 0) > VERSION_DAYS * 86400 then
                 seen[key] = true
                 -- too few to set a price: kept only when they cost more than the rest (the saved file stays small)
@@ -705,16 +707,17 @@ local function ReadRowsSafe(s, from, to)
 end
 
 -- The game may not have an item's link at the first call, which makes it load: those rows are tried again,
--- once a second, up to LINK_TRIES times. Returns true when it's over.
-local LINK_TRIES = 5
+-- every LINK_WAIT seconds, up to LINK_TRIES times. Returns true when it's over.
+local LINK_TRIES, LINK_WAIT = 8, 2
 local function ReadLinksAgain(s, elapsed, start)
     local redo = s.redo
     if not redo then
         if #s.waiting == 0 or not GetLink then return true end
         if s.tries >= LINK_TRIES then return true end
         s.wait = (s.wait or 0) + elapsed
-        if s.wait < 1 then return false end
+        if s.wait < LINK_WAIT then return false end
         s.wait, s.tries = 0, s.tries + 1
+        s.left = (s.left and s.left .. "," or "") .. #s.waiting -- (how many were missing at each try)
         s.redo, s.at, s.waiting = s.waiting, 1, { id = {} }
         redo = s.redo
     end
@@ -751,7 +754,7 @@ reader:SetScript("OnUpdate", function(self, elapsed)
     if s.i >= s.n and s.tries == 0 and not s.allRead then s.allRead = true Trace("links", { noLinks = #s.waiting }) end
     if s.i >= s.n and not s.linked and ReadLinksAgain(s, elapsed or 0, start) then
         s.linked, s.noLinks = true, #s.waiting
-        Trace("prices")
+        Trace("prices", { left = s.left })
         for _, itemID in pairs(s.waiting.id) do
             local e = s.found[itemID]
             e.missed = (e.missed or 0) + 1

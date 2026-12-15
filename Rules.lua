@@ -358,7 +358,11 @@ function ns.PriceOf(itemID, link, book)
     if type(mine) ~= "table" then mine = nil end
     local last = math.max(all.t or 0, book.at or 0)
     -- (u counts for the last scan only: if a later one found none of the item, there is none of this version either)
-    return all, all.u and (all.t or 0) >= last and "old" or "few", mine, mine and (mine.t or 0) < last or nil
+    -- (u: how many of the item's auctions came without a link at that scan; true: unknown. With them, could
+    -- there be enough like this one for a price of its own? Then nothing is said about how many are listed.)
+    local u = (all.t or 0) >= last and all.u
+    local maybe = u and (u == true or (mine and mine.n or 0) + u >= ns.MIN_LIKE)
+    return all, maybe and "old" or "few", mine, mine and (mine.t or 0) < last or nil
 end
 
 -- how many days old an item's price is (nil: no price)
