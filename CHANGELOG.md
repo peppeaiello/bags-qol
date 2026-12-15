@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Scanning keeps asking for the versions of gear while the game still sends them (up to 20 tries), and shows how many are left.
+- Crates, pouches and other things you open stay in your bags until opened, even when the closed one has an auction price.
 - New: Bags QoL now knows every profession recipe of WoW Forever, read from the game's own files, its new recipes included. A material is kept while one of your professions (or your other characters') still gets skill-ups from it, and its first skill-up is within 75 points of your skill: Runecloth for Tailoring from 210, Kingsblood for an Enchanting glove enchant, pearls, gems, spices and many more. Materials you are past, like Bolt of Linen for a Tailoring of 143, go by price.
 - Disenchant uses the original game's table: shields and off-hand items give what weapons give, and the best items give 2 essences, not 2.5.
 - An item vendors always sell is never valued above their price, wherever the auction house lists it.

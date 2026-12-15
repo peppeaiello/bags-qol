@@ -707,17 +707,21 @@ local function ReadRowsSafe(s, from, to)
 end
 
 -- The game may not have an item's link at the first call, which makes it load: those rows are tried again,
--- every LINK_WAIT seconds, up to LINK_TRIES times. Returns true when it's over.
-local LINK_TRIES, LINK_WAIT = 8, 2
+-- every LINK_WAIT seconds, up to LINK_TRIES times, and while each try still brings back at least LINK_GAIN of them.
+-- Returns true when it's over.
+local LINK_TRIES, LINK_WAIT, LINK_GAIN = 20, 2, 0.02
 local function ReadLinksAgain(s, elapsed, start)
     local redo = s.redo
     if not redo then
         if #s.waiting == 0 or not GetLink then return true end
         if s.tries >= LINK_TRIES then return true end
+        if s.tries >= 3 and #s.waiting > s.lastLeft * (1 - LINK_GAIN) then return true end -- (hardly any came back)
         s.wait = (s.wait or 0) + elapsed
         if s.wait < LINK_WAIT then return false end
         s.wait, s.tries = 0, s.tries + 1
         s.left = (s.left and s.left .. "," or "") .. #s.waiting -- (how many were missing at each try)
+        s.lastLeft = #s.waiting
+        SetStatus(("Versions: %s to go"):format(Num(#s.waiting)))
         s.redo, s.at, s.waiting = s.waiting, 1, { id = {} }
         redo = s.redo
     end

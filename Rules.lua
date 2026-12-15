@@ -794,9 +794,10 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar, bis)
             end
             return "K", "Consumable you can still use.", 0
         end
+        -- something to open (crates, pouches) stays, whatever the closed one sells for
+        if info.hasLoot then return "K", "Open it first.", 0 end
         if bound or not ns.AuctionPrice(itemID) then
-            -- something to open (crates, pouches) stays; otherwise nobody sells it at the auction house: vendor
-            if info.hasLoot then return "K", "Open it first.", 0 end
+            -- nobody sells it at the auction house: vendor
             if ns.HasPrices() and vendor > 0 then
                 return "S", (bound and "Soulbound, it can't go on the auction house: vendor for "
                     or "Nobody sells it on the auction house: vendor for ") .. Money(vendor * count) .. ".", vendor * count
