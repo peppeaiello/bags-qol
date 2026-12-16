@@ -29,6 +29,13 @@ local KEEP_IDS = {
     [6265] = true,  -- Soul Shard
     [211527] = true, -- Cozy Sleeping Bag
 }
+-- Healthstones, Soulstones, Spellstones, Firestones and Hearthstones by their ID, so they are kept in every
+-- language of the game (the names below only catch new ones on English clients)
+for _, id in ipairs({ 1199, 1229, 1254, 5232, 5509, 5510, 5511, 5512, 5522, 5721, 9421, 13602, 13603, 13699, 13700,
+    13701, 16892, 16893, 16895, 16896, 19004, 19005, 19006, 19007, 19008, 19009, 19010, 19011, 19012, 19013,
+    268646, 278162, 282006, 284163, 284164 }) do
+    KEEP_IDS[id] = true
+end
 local KEEP_NAMES = { "Healthstone", "Soulstone", "Spellstone", "Firestone", "Hearthstone" }
 
 ---------------------------------------------------------------------------
@@ -175,6 +182,28 @@ local ctx = {}
 local noDisenchant = {} -- itemID -> does its tooltip say it can't be disenchanted? (ns.NoDisenchant)
 local knownRecipe = {} -- recipe -> do you know it already? (KnowsRecipe); the "no" answers are asked again with the context
 
+-- The game names professions in your language, Bags QoL by their English name (ns.PROF_NAME).
+-- Each profession's own spell has the profession's name in every language, so it tells which one it is.
+local PROF_SPELL = {
+    [129] = 3273, [164] = 2018, [165] = 2108, [171] = 2259, [182] = 2366, [185] = 2550,
+    [186] = 2575, [197] = 3908, [202] = 4036, [333] = 7411, [356] = 7620, [393] = 8613,
+}
+local profLocal -- the name in your language -> the English name
+local function English(name, line)
+    local names = ns.PROF_NAME or {}
+    if line and names[line] then return names[line] end
+    if not profLocal then
+        local t = {}
+        local Name = (C_Spell and C_Spell.GetSpellName) or GetSpellInfo
+        for l, spell in pairs(PROF_SPELL) do
+            local ok, n = pcall(Name, spell)
+            if ok and type(n) == "string" and n ~= "" and names[l] then t[n] = names[l] end
+        end
+        if next(t) then profLocal = t end -- (else asked again next time)
+    end
+    return profLocal and profLocal[name] or name
+end
+
 -- Your professions and their skill. Tries the modern API, then the classic one,
 -- (Bags QoL saves them per character, so your other characters know them too).
 local function ReadSkills()
@@ -185,8 +214,8 @@ local function ReadSkills()
             for i = 1, 6 do
                 local index = list[i]
                 if index then
-                    local name, _, rank = GetProfessionInfo(index)
-                    if name then t[name] = rank or 0 end
+                    local name, _, rank, _, _, _, line = GetProfessionInfo(index)
+                    if name then t[English(name, line)] = rank or 0 end
                 end
             end
         end)
@@ -195,7 +224,7 @@ local function ReadSkills()
         pcall(function()
             for i = 1, GetNumSkillLines() do
                 local name, isHeader, _, rank = GetSkillLineInfo(i)
-                if name and not isHeader then t[name] = rank or 0 end
+                if name and not isHeader then t[English(name)] = rank or 0 end
             end
         end)
     end

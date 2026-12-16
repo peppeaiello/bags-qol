@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Fixed for games in other languages (German, French, Spanish, Russian and others): your professions were not recognised, so their materials went to Sell or Auction and Disenchant was never advised. Healthstones, Soulstones, Spellstones and Firestones are now always kept in every language too.
+
 ## 1.8.0
 - Bags QoL no longer reads any other addon. Which quest an item is for now comes with it (the classic quests, from CMaNGOS), so Questie is no longer needed. WoW Forever's own new quests are known from your quest log and remembered once seen there; their items are never called safe to destroy.
 - The upgrade arrow no longer comes from Forever Leveling BiS: a green arrow now marks gear of a higher item level than what you wear in that slot.
