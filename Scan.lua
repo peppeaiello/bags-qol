@@ -709,7 +709,8 @@ end
 -- The game may not have an item's link at the first call, which makes it load: those rows are tried again,
 -- every LINK_WAIT seconds, up to LINK_TRIES times, and while each try still brings back at least LINK_GAIN of them.
 -- Returns true when it's over.
-local LINK_TRIES, LINK_WAIT, LINK_GAIN = 20, 2, 0.02
+-- (LINK_GAIN 5%: the last tries brought back 2-3% each, half the wait for a few more versions)
+local LINK_TRIES, LINK_WAIT, LINK_GAIN = 20, 2, 0.05
 local function ReadLinksAgain(s, elapsed, start)
     local redo = s.redo
     if not redo then
