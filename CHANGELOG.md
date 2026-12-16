@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.1
 - Fixed for games in other languages (German, French, Spanish, Russian and others): your professions were not recognised, so their materials went to Sell or Auction and Disenchant was never advised. Healthstones, Soulstones, Spellstones and Firestones are now always kept in every language too.
 
 ## 1.8.0
