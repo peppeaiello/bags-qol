@@ -3790,15 +3790,13 @@ end
 -- A release with only fixes leaves the list as it is, and nothing opens.
 ---------------------------------------------------------------------------
 ns.NEWS = {
-    version = "1.9.0",
-    { icon = "INV_Misc_Coin_01", title = "Gold of all your characters",
-      text = "The Overview shows the gold of your other characters on this server." },
-    { icon = "INV_Misc_Note_01", title = "Quest items explained",
-      text = "Repeatable, rewards, Forever items: hover a line in the Overview to see them." },
-    { icon = "INV_Misc_Map_01", title = "Where each quest is",
-      text = "Quest item tooltips show the zone, and when a quest is grey for you." },
-    { icon = "INV_Misc_Coin_02", title = "Soulbound junk sold",
-      text = "Odd soulbound items with no use, like a Gold Nugget, now go to Sell." },
+    version = "1.9.1",
+    { icon = "Spell_Arcane_StarFire", title = "Favorites",
+      text = "Alt+click an item, or drag it onto the star: it gets a star and is never sold or destroyed." },
+    { icon = "INV_Misc_Head_Dragon_Black", title = "Raid keys kept",
+      text = "The Drakefire Amulet and the Seal of Ascension are always kept." },
+    { icon = "INV_Misc_Note_01", title = "Quest chains",
+      text = "A quest item the next quests of its chain still need stays until the chain is over." },
 }
 
 do

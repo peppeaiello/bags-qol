@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.1
 - Favorites: drag an item onto the star at the bottom of the window, or Alt+click it. It gets a gold star and its own section at the top of Keep, on all your characters, and is never sold, destroyed or put in the bank.
 - The Drakefire Amulet (Onyxia's Lair) and the Seal of Ascension (Upper Blackrock Spire) are always kept: they were offered for disenchanting.
 - A quest item a chain still needs (like the Amulet of Draconic Subversion for the Onyxia attunement) is no longer called safe to destroy when its first quest is done: it stays until the chain is over.
