@@ -993,18 +993,21 @@ do
     -- names exactly this item ("Name: 1/5"), not just something with its name in it
     local function LogAsksFor(itemName)
         if not (itemName and C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo) then return nil end
+        local first -- (the first quest with the name in an objective; one naming exactly this item wins)
         for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
             local q = C_QuestLog.GetInfo(i)
             if q and not q.isHeader and q.questID and C_QuestLog.GetQuestObjectives then
                 for _, o in ipairs(C_QuestLog.GetQuestObjectives(q.questID) or {}) do
                     if o.type == "item" and o.text and o.text:find(itemName, 1, true) then
                         local bare = o.text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
-                        return q.questID, bare == itemName
+                            :gsub("%s*\239\188\154%s*%d+%s*/%s*%d+%s*$", "") -- (Chinese clients' full-width colon)
+                        if bare == itemName then return q.questID, true end
+                        first = first or q.questID
                     end
                 end
             end
         end
-        return nil
+        return first, false
     end
 
     -- one quest, for you: state = "log", "done", "closed", "other", "faction", "repeat" or "open"
