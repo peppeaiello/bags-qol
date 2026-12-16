@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Materials, reagents and other items you can sell at the auction house now show the price your scans found also outside your bags: in the auction house, in chat links and in other windows.
+- Scan: after "Reading 100%" the status now says what it is doing (gear versions still to come, then the prices) instead of staying at 100%.
 
 ## 1.9.1
 - Favorites: drag an item onto the star at the bottom of the window, or Alt+click it. It gets a gold star and its own section at the top of Keep, on all your characters, and is never sold, destroyed or put in the bank.

@@ -721,7 +721,7 @@ local function ReadLinksAgain(s, elapsed, start)
         s.wait, s.tries = 0, s.tries + 1
         s.left = (s.left and s.left .. "," or "") .. #s.waiting -- (how many were missing at each try)
         s.lastLeft = #s.waiting
-        SetStatus(("Versions: %s to go"):format(Num(#s.waiting)))
+        SetStatus(("Gear versions: %s to go"):format(Num(#s.waiting)))
         s.redo, s.at, s.waiting = s.waiting, 1, { id = {} }
         redo = s.redo
     end
@@ -754,11 +754,17 @@ reader:SetScript("OnUpdate", function(self, elapsed)
         ReadRowsSafe(s, s.i, last)
         s.i = last + 1
     end
-    SetStatus(("Reading %d%%"):format(math.floor(s.i / s.n * 100)))
-    if s.i >= s.n and s.tries == 0 and not s.allRead then s.allRead = true Trace("links", { noLinks = #s.waiting }) end
+    -- (once all is read, the status says what comes next: the reading would stay at 100% all along)
+    if not s.allRead then SetStatus(("Reading %d%%"):format(math.floor(s.i / s.n * 100))) end
+    if s.i >= s.n and s.tries == 0 and not s.allRead then
+        s.allRead = true
+        Trace("links", { noLinks = #s.waiting })
+        if #s.waiting > 0 and GetLink then SetStatus(("Gear versions: %s to go"):format(Num(#s.waiting))) end
+    end
     if s.i >= s.n and not s.linked and ReadLinksAgain(s, elapsed or 0, start) then
         s.linked, s.noLinks = true, #s.waiting
         Trace("prices", { left = s.left })
+        SetStatus("Working out prices")
         for _, itemID in pairs(s.waiting.id) do
             local e = s.found[itemID]
             e.missed = (e.missed or 0) + 1
