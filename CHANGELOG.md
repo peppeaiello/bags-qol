@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- Overview: quest items are split into quests not taken yet, repeatable quests, rewards of a quest (keys and tools), WoW Forever items and items no quest uses. Hover a line to see its items, each with its quests, their level and where they are.
+- Quest item tooltips say where a quest you can still do is, whether it is grey for you, and which quest gave you a key or a tool no quest asks for.
+- Overview: the gold of your other characters on this server, as it was when you last played them, and the gold of all of them together.
+- Soulbound odd items with no use and a vendor price, like a Gold Nugget, now go to Sell instead of Keep.
+
 ## 1.8.1
 - Fixed for games in other languages (German, French, Spanish, Russian and others): your professions were not recognised, so their materials went to Sell or Auction and Disenchant was never advised. Healthstones, Soulstones, Spellstones and Firestones are now always kept in every language too.
 

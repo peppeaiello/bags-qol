@@ -863,6 +863,11 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
             local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
             return v, why, value
         end
+        -- soulbound junk with no use and a vendor price (a Gold Nugget): vendor
+        local Spell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+        if info.isBound and subclassID == 0 and vendor > 0 and not info.hasLoot and Spell and not Spell(itemID) then
+            return "S", "Soulbound, and it has no use: vendor for " .. Money(vendor * count) .. ".", vendor * count
+        end
         if info.isBound then return "K", "Soulbound: it can't go on the auction house.", 0 end
         return "K", "No auction price: kept.", 0
     end
@@ -886,7 +891,7 @@ end
 do
     local FOREVER_ITEM = 200000 -- items from this ID on are WoW Forever's own: their quests may not be in the data
 
-    -- one quest's facts: { level, raceMask, classMask, nextInChain, exclusiveGroup, flags }, or nil
+    -- one quest's facts: { level, raceMask, classMask, nextInChain, exclusiveGroup, flags, zone }, or nil
     local facts = {}
     local function Facts(qid)
         local f = facts[qid]
@@ -894,7 +899,7 @@ do
             local raw = ns.QUESTS and ns.QUESTS[qid]
             f = false
             if raw then
-                f = { 0, 0, 0, 0, 0, 0 }
+                f = { 0, 0, 0, 0, 0, 0, 0 }
                 local k = 1
                 for v in (tostring(raw) .. ","):gmatch("([^,]*),") do
                     f[k] = tonumber(v) or 0
@@ -1075,6 +1080,20 @@ do
 
     local STATE_TEXT = { log = "in your log", done = "done", closed = "no longer available", ["repeat"] = "repeatable" }
 
+    -- where a quest is (a zone, or a kind of quest like "Reputation"), from the bundled data
+    local function Zone(qid)
+        local f = Facts(qid)
+        return f and f[7] ~= 0 and ns.QUEST_ZONE and ns.QUEST_ZONE[f[7]] or nil
+    end
+    -- a quest too low to give you much (grey in your quest log)
+    local function Grey(level)
+        if not level or level <= 0 then return false end
+        -- (WoW Forever has C_QuestLog.GetTrivialRange; older clients GetQuestGreenRange)
+        local ok, range = pcall((C_QuestLog and C_QuestLog.GetTrivialRange) or GetQuestGreenRange or function() end)
+        range = ok and tonumber(range) or 8
+        return (UnitLevel("player") or 0) - level > range
+    end
+
     -- is it an item one of the quests in your log needs?
     function ns.QuestNeeded(itemID)
         local raw = ns.ITEM_QUESTS and ns.ITEM_QUESTS[itemID]
@@ -1127,14 +1146,28 @@ do
                 open = open + 1
                 if state == "open" then
                     local f = Facts(qid)
-                    text = (f and f[1] > 0) and ("not taken (level %d)"):format(f[1]) or "not taken"
+                    text = (f and f[1] > 0) and ("not taken (level %d%s)"):format(f[1], Grey(f[1]) and ", grey for you" or "")
+                        or "not taken"
                 end
             end
-            rows[#rows + 1] = { kind = kind, title = Title(qid), text = text, state = state }
+            rows[#rows + 1] = { kind = kind, title = Title(qid), text = text, state = state, zone = Zone(qid) }
         end
         if startQuest then Row(startQuest, "Starts") end
         local list, known = ItemQuests(itemID)
         for _, q in ipairs(list) do Row(q[1], q[2]) end
+        -- an item no quest asks for that a quest gave you (a key, a tool): which one (only told, it changes no advice)
+        local rewards
+        if not known and not otherChar then
+            for q in ((ns.ITEM_REWARD and ns.ITEM_REWARD[itemID]) or ""):gmatch("%d+") do
+                q = tonumber(q)
+                local state = QuestState(q)
+                if state ~= "faction" then
+                    local f = Facts(q)
+                    rewards = rewards or {}
+                    rewards[#rewards + 1] = { title = Title(q), state = state, zone = Zone(q), level = f and f[1] or 0 }
+                end
+            end
+        end
         -- its quests may be missing from the data: never called safe to destroy, or free of quests
         local forever = itemID >= FOREVER_ITEM or nil
         local unknown = (not known or forever) or nil
@@ -1159,6 +1192,7 @@ do
                 reason = "Starts a quest."
             end
         end
-        return { rows = rows, reason = reason, hidden = faction > 0 or nil, unknown = unknown, forever = forever }
+        return { rows = rows, reason = reason, hidden = faction > 0 or nil, unknown = unknown, forever = forever,
+            rewards = rewards }
     end
 end

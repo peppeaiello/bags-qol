@@ -27,6 +27,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - A clear label in the Quest section: **Keep: quest in your log**, **Can destroy: its quests are done**, **Can destroy: no quest for your faction uses it**, **Can sell** when its quests are over but the auction house or a vendor pays for it, or **Not for you**.
 - Items that **start a quest** always go to Quest, with the quest and whether you took it.
 - **Materials quests ask for** (cloth, hides, fangs...) list those quests in their tooltip, and are **kept** while a quest in your log needs them, so Sell all leaves them alone.
+- **Where each quest is** (its zone) and whether it is **grey for you**, and for a key or tool a quest gave you, **which quest it was**.
 - Nothing is ever sold or destroyed by itself: Bags QoL only tells you.
 - Which quest an item is for comes with Bags QoL (the classic quests). WoW Forever's own new quests are known from your quest log, and remembered once seen there; their items are never called safe to destroy.
 
@@ -60,6 +61,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - Item tooltips show **how many you have** in your bags and bank, on **your other characters**, and in total on your account. Characters with the same name show their surname.
 
 ### Other
+- **Overview** (the coin button): what your bags and bank are worth, **the gold of all your characters** on this server, your quest items by state (hover a line to see them), and what sells well today.
 - **Loot everything at once**, with or without Shift (optional).
 - **What's new**: after an update with something new, a small window shows it once (optional).
 - Every extra can be turned off in the options.

@@ -3244,7 +3244,8 @@ do
         y = y + 18
     end
 
-    local function Row(left, right, lc, rc, indent, height)
+    -- tip: a function(tooltip) that fills the tooltip shown when you hover the row (or nil)
+    local function Row(left, right, lc, rc, indent, height, tip)
         usedRows = usedRows + 1
         local r = rows[usedRows]
         if not r then
@@ -3267,6 +3268,35 @@ do
         r.left:SetText(left)
         r.left:SetTextColor(lc[1], lc[2], lc[3])
         r.left:Show() r.right:Show()
+        if tip then
+            if not r.hit then
+                r.hit = CreateFrame("Frame", nil, ov)
+                r.hit:EnableMouse(true)
+                r.hit:SetScript("OnEnter", function(self)
+                    if not self.zTip then return end
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    self.zTip(GameTooltip)
+                    GameTooltip:Show()
+                end)
+                r.hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                r.hit:SetScript("OnHide", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+            end
+            r.hit.zTip = tip
+            r.hit:ClearAllPoints()
+            r.hit:SetPoint("TOPLEFT", ov, "TOPLEFT", PADO, -y)
+            r.hit:SetPoint("TOPRIGHT", ov, "TOPRIGHT", -PADO, -y)
+            r.hit:SetHeight(height)
+            r.hit:Show()
+            -- the Overview was drawn again under the mouse: the tooltip shows the new row
+            if GameTooltip:IsOwned(r.hit) then
+                GameTooltip:ClearLines()
+                tip(GameTooltip)
+                GameTooltip:Show()
+            end
+        elseif r.hit then
+            r.hit.zTip = nil
+            r.hit:Hide()
+        end
         y = y + height
     end
 
@@ -3328,6 +3358,28 @@ do
         Head("Worth")
         local total = GetMoney()
         Row("Your gold", ns.Money(total))
+        -- your other characters on this server: their gold as it was when you last played them
+        local inv, chars = BagsQoLDB and BagsQoLDB.inv, BagsQoLDB and BagsQoLDB.chars
+        if type(inv) == "table" then
+            local myKey, server, alts, all = BankKey(), ns.ServerId and ns.ServerId(), {}, total
+            for key, c in pairs(inv) do
+                local ch = type(chars) == "table" and chars[key]
+                if key ~= myKey and type(c) == "table" and type(c.money) == "number"
+                    and not (type(ch) == "table" and ch.server and ch.server ~= server) then
+                    alts[#alts + 1] = { key = key, c = c }
+                end
+            end
+            table.sort(alts, function(a, b) return a.c.money > b.c.money end)
+            for _, a in ipairs(alts) do
+                local c = a.c
+                local name = c.name or a.key:match("^([^-]+)") or a.key
+                if c.name == UnitName("player") and c.realm then name = name .. " " .. c.realm end -- (its surname)
+                local when = c.bagsCopy and c.bagsCopy.t or c.t
+                Row(name .. (when and (" |cff999999(" .. Ago(when) .. ")|r") or ""), ns.Money(c.money), nil, nil, 10)
+                all = all + c.money
+            end
+            if #alts > 0 then Row("Gold, all characters", ns.Money(all)) end
+        end
         for _, v in ipairs({ { "A", "To auction " }, { "D", "To disenchant " }, { "S", "To sell " } }) do
             local n, value = Sum(entries, v[1])
             if n > 0 or v[1] ~= "D" then
@@ -3349,7 +3401,13 @@ do
 
     local function QuestItems()
         Head("Quest items in your bags")
-        local n = { log = 0, open = 0, other = 0, done = 0, unknown = 0 }
+        local n = { log = 0, open = 0, ["repeat"] = 0, other = 0, done = 0, reward = 0, forever = 0, unknown = 0 }
+        local items = {} -- row -> { { e, advice }, ... } (one per item, for the tooltip)
+        local function Add(cat, e, a)
+            items[cat] = items[cat] or {}
+            for _, x in ipairs(items[cat]) do if x.e.info.itemID == e.info.itemID then return end end
+            table.insert(items[cat], { e = e, a = a })
+        end
         local over, sell, sellValue, any = {}, 0, 0, false
         for _, e in ipairs(entries) do
             if e.info and e.verdict == "Q" then
@@ -3363,24 +3421,63 @@ do
                     n.yours = (n.yours or 0) + 1
                 elseif a.reason and a.reason:find("^Keep") then
                     n.log = n.log + 1
+                    Add("log", e, a)
                 else
-                    local state = "unknown"
+                    local state
                     for _, r in ipairs(a.rows) do
-                        if r.state == "open" or r.state == "repeat" then state = "open" break end
-                        if r.state == "other" then state = "other"
-                        elseif (r.state == "done" or r.state == "closed") and state == "unknown" then state = "done" end
+                        if r.state == "open" then state = "open" break end
+                        if r.state == "repeat" then state = "repeat"
+                        elseif r.state == "other" and state ~= "repeat" then state = "other"
+                        elseif (r.state == "done" or r.state == "closed") and not state then state = "done" end
                     end
+                    state = state or (a.rewards and "reward") or (a.forever and "forever") or "unknown"
                     n[state] = n[state] + 1
+                    Add(state, e, a)
                 end
             end
         end
         if not any then Row("None.", "", GREY) return end
-        if n.log > 0 then Row("Quest in your log: keep", n.log, nil, GOLD) end
+        -- hovering a row lists its items, each with its quests: state, level and where
+        local NOTE = {
+            ["repeat"] = "Quests you can do again and again, mostly for reputation.",
+            reward = "No quest asks for these: a quest gave them to you, often a key or a tool.",
+            forever = "WoW Forever's own items: Bags QoL learns their quest when it is in your log.",
+            unknown = "No quest in Bags QoL's data asks for these, gives them or starts with them.",
+        }
+        local function Tip(cat, title)
+            return function(tt)
+                tt:AddLine(title)
+                if NOTE[cat] then tt:AddLine(NOTE[cat], 0.7, 0.7, 0.7, true) end
+                local lines = 0
+                for _, x in ipairs(items[cat] or {}) do
+                    if lines >= 24 then tt:AddLine("...", 0.6, 0.6, 0.6) break end
+                    local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[x.e.quality or 1]
+                    tt:AddLine(x.e.name or ("item " .. x.e.info.itemID), c and c.r or 1, c and c.g or 1, c and c.b or 1)
+                    lines = lines + 1
+                    local quests = (x.a.rewards and #x.a.rows == 0) and x.a.rewards or x.a.rows
+                    for i, r in ipairs(quests) do
+                        if i > 3 then break end
+                        local text = r.text or ((r.state == "done" and "done") or (r.level and r.level > 0 and ("level " .. r.level)) or "")
+                        if r.zone then text = text .. (text ~= "" and ", " or "") .. r.zone end
+                        tt:AddDoubleLine("   " .. ((x.a.rewards and #x.a.rows == 0) and "Reward of: " or "") .. r.title, text,
+                            0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
+                        lines = lines + 1
+                    end
+                end
+            end
+        end
+        local function Line(cat, label, color)
+            if n[cat] > 0 then Row(label, n[cat], nil, color, nil, nil, Tip(cat, label)) end
+        end
+        Line("log", "Quest in your log: keep", GOLD)
         if n.yours then Row("Put here by you", n.yours) end
-        if n.open > 0 then Row("Quest not taken yet", n.open) end
-        if n.other > 0 then Row("Another class or race", n.other) end
-        if n.done > 0 then Row("Quest done", n.done) end
-        if n.unknown > 0 then Row("No quest known", n.unknown) end
+        Line("open", "Quest not taken yet")
+        Line("repeat", "Repeatable quests")
+        Line("other", "Another class or race")
+        Line("done", "Quest done")
+        Line("reward", "Reward of a quest (a key, a tool)")
+        Line("forever", "WoW Forever items")
+        Line("unknown", "No quest uses it")
         if sell > 0 then Row("Can sell: no known quest needs them " .. Items(sell), ns.Money(sellValue), nil, GREEN) end
         if #over > 0 then
             Row("Can destroy: no quest needs them", #over, nil, GREEN)
@@ -3452,7 +3549,10 @@ do
         QuestItems()
         GoodToSell(bank)
         for i = usedHeads + 1, #heads do heads[i].text:Hide() heads[i].line:Hide() end
-        for i = usedRows + 1, #rows do rows[i].left:Hide() rows[i].right:Hide() end
+        for i = usedRows + 1, #rows do
+            rows[i].left:Hide() rows[i].right:Hide()
+            if rows[i].hit then rows[i].hit:Hide() end
+        end
         for i = usedIcons + 1, #icons do icons[i]:Hide() end
         ov:SetHeight(y + PADO)
     end
@@ -4106,9 +4206,18 @@ local function AddVerdictLines(tooltip)
         for _, r in ipairs(advice.rows) do
             local c = colors[r.state] or colors.open
             tooltip:AddDoubleLine(r.kind .. ": " .. r.title, r.text, 0.85, 0.85, 0.85, c[1], c[2], c[3])
+            -- where to go, for a quest you can still do
+            if r.zone and (r.state == "open" or r.state == "repeat") then tooltip:AddLine("   " .. r.zone, 0.6, 0.6, 0.6) end
         end
-        if #advice.rows == 0 and not advice.hidden then
-            tooltip:AddLine("No quest known for it.", 0.5, 0.5, 0.5)
+        if #advice.rows == 0 and advice.rewards then
+            for _, r in ipairs(advice.rewards) do
+                local where = (r.level > 0 and ("level " .. r.level) or "") .. (r.zone and ((r.level > 0 and ", " or "") .. r.zone) or "")
+                tooltip:AddDoubleLine("Reward of: " .. r.title, r.state == "done" and "done" or where, 0.85, 0.85, 0.85, 0.7, 0.7, 0.7)
+            end
+            tooltip:AddLine("No quest asks for it: a key or a tool a quest gave you.", 0.5, 0.5, 0.5, true)
+        elseif #advice.rows == 0 and not advice.hidden then
+            tooltip:AddLine(advice.forever and "WoW Forever's own item: its quest is learned when it is in your log."
+                or "No quest known for it.", 0.5, 0.5, 0.5, true)
         end
     elseif ns.QuestUses and e.info and e.info.itemID and not e.otherChar then
         -- a material some quests still ask for (not taken yet, or in your log)
