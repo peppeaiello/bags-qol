@@ -3651,15 +3651,17 @@ end
 -- A release with only fixes leaves the list as it is, and nothing opens.
 ---------------------------------------------------------------------------
 ns.NEWS = {
-    version = "1.7.0",
-    { icon = "INV_Misc_Coin_02", title = "Truer auction prices",
-      text = "A few pieces listed for next to nothing no longer hide the real price. Scan once." },
-    { icon = "INV_Misc_PocketWatch_01", title = "Scans read the whole list",
-      text = "A scan waits longer, and a list cut short no longer replaces your prices." },
-    { icon = "INV_Enchant_Disenchant", title = "Better disenchant advice",
-      text = "Any Enchanting skill can disenchant any item, and the cut is counted." },
-    { icon = "INV_Misc_Note_01", title = "Quest items you can sell",
-      text = "Their quests are over but someone pays for them: now they say Can sell." },
+    version = "1.8.0",
+    { icon = "INV_Misc_Book_09", title = "No other addon needed",
+      text = "Quests, recipes and prices now come with Bags QoL. Questie is no longer needed." },
+    { icon = "INV_Chest_Chain_05", title = "Upgrade arrow by item level",
+      text = "A green arrow marks gear of a higher item level than what you wear." },
+    { icon = "INV_Fabric_Linen_01", title = "Materials for your professions",
+      text = "Kept while your professions still get skill-ups from them, within 75 points." },
+    { icon = "INV_Misc_Coin_02", title = "A price for each version",
+      text = "Of the Eagle and of the Champion now each have their own price. Scan once." },
+    { icon = "INV_Potion_52", title = "Good food and potions kept",
+      text = "The best food, drink and potions that nothing replaces are no longer too low." },
 }
 
 do

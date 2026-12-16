@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
 - Bags QoL no longer reads any other addon. Which quest an item is for now comes with it (the classic quests, from CMaNGOS), so Questie is no longer needed. WoW Forever's own new quests are known from your quest log and remembered once seen there; their items are never called safe to destroy.
 - The upgrade arrow no longer comes from Forever Leveling BiS: a green arrow now marks gear of a higher item level than what you wear in that slot.
 - Scanning keeps asking for the versions of gear while the game still sends them (up to 20 tries), and shows how many are left.
@@ -14,6 +14,7 @@
 - Green items and recipes without a known auction price say so, and Sell all, auto-sell and Make Room leave them alone.
 - The tools of your professions, the reagents of your class, and weapon stones and oils your class uses are now kept.
 - Disenchant: items the game does not let you disenchant no longer get the label, and if it refuses one, Bags QoL remembers it. Green weapons of item level 21 to 30 count the cheaper of the two essences they may give.
+- "Sell it before you equip it" no longer shows on gear you can't wear.
 
 ## 1.7.0
 - Disenchant: any Enchanting skill can disenchant any item on WoW Forever, so higher items are no longer left to Sell or Auction. Green items of item level 21 to 40 now count 1 to 2 essences, the auction cut is taken from the materials, and Disenchant is advised only when it pays at least 50 copper more.
