@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Bags QoL no longer reads any other addon. Which quest an item is for now comes with it (the classic quests, from CMaNGOS), so Questie is no longer needed. WoW Forever's own new quests are known from your quest log and remembered once seen there; their items are never called safe to destroy.
+- The upgrade arrow no longer comes from Forever Leveling BiS: a green arrow now marks gear of a higher item level than what you wear in that slot.
 - Scanning keeps asking for the versions of gear while the game still sends them (up to 20 tries), and shows how many are left.
 - Crates, pouches and other things you open stay in your bags until opened, even when the closed one has an auction price.
 - New: Bags QoL now knows every profession recipe of WoW Forever, read from the game's own files, its new recipes included. A material is kept while one of your professions (or your other characters') still gets skill-ups from it, and its first skill-up is within 75 points of your skill: Runecloth for Tailoring from 210, Kingsblood for an Enchanting glove enchant, pearls, gems, spices and many more. Materials you are past, or whose next skill-up is more than 75 points away, go by price, like Bolt of Linen for a Tailoring of 143.

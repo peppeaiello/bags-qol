@@ -718,7 +718,7 @@ local OPTION_LIST = {
       tip = "At the banker, your bank opens in the Bags QoL bank window. Turn it off to use the game's bank window (for example to change the settings of your bank tabs)." },
     { head = "Icons and tooltips" },
     { key = "hideOverlays", invert = true, label = "Item level, upgrade arrow and BoE",
-      tip = "On weapons and armor: the item level (bottom left) and BoE when it binds on equip and isn't bound yet. With Forever Leveling BiS installed and its Bag upgrades setting on, also its upgrade arrow: green for an upgrade now, blue for later, gold for level 60 (blue and gold are turned on in its settings too)." },
+      tip = "On weapons and armor: the item level (bottom left), BoE when it binds on equip and isn't bound yet, and a green arrow when its item level is higher than what you wear there." },
     { key = "hideSellLines", invert = true, label = "Vendor, auction and disenchant",
       tip = "On green and blue gear: what disenchanting gives, the vendor, auction and disenchant value, and which pays most." },
     { key = "hideCounts", invert = true, label = "Item counts of all your characters",
@@ -1035,8 +1035,8 @@ local function AddBadge(b)
 end
 
 local LIQ_COLOR = { fast = { 0.25, 0.95, 0.3 }, slow = { 1, 0.85, 0.2 }, rare = { 1, 0.3, 0.25 } }
--- the arrow: the colors Forever Leveling BiS uses for its own
-ns.ARROW_COLOR = { now = { 0.2, 1, 0.6 }, later = { 0.4, 0.7, 1 }, sixty = { 1, 0.82, 0 } }
+-- the arrow: green, for gear of a higher item level than what you wear
+ns.ARROW_COLOR = { now = { 0.2, 1, 0.6 } }
 local LIQ_TEXT = { fast = "fast", slow = "slowly", rare = "hardly ever" }
 ns.LIQ_COLOR, ns.LIQ_TEXT = LIQ_COLOR, LIQ_TEXT
 
@@ -1333,9 +1333,10 @@ local function Judge(e, info, isQuest, questID, otherChar)
     e.quest = (isQuest or questID) and true or nil
     e.questStart = questID
     e.otherChar = otherChar or nil
-    -- the arrow: "now", "later", "sixty" or nil (for your own things: it compares with your gear)
-    e.upgrade = not otherChar and ns.BisArrow(info.hyperlink) or nil
-    local verdict, reason, value, loading, unsure = ns.Evaluate(info, e.quest, questID, e.otherChar, e.upgrade)
+    local verdict, reason, value, loading, unsure = ns.Evaluate(info, e.quest, questID, e.otherChar)
+    -- the arrow: "now" or nil (your own gear of a higher item level than what you wear)
+    e.upgrade = not otherChar and verdict == "K" and type(reason) == "string"
+        and reason:find("^Higher item level than what you wear") and "now" or nil
     -- (already waiting for it: the same refresh can meet an item more than once)
     if loading and not pending[info.itemID] and (tries[info.itemID] or 0) < MAX_TRIES then
         pending[info.itemID] = true
@@ -3175,24 +3176,6 @@ local function QueueRefresh()
     end)
 end
 
--- Forever Leveling BiS judged its upgrades again (new gear, level, spec or settings): draw the bags
--- again only when an arrow really changed, because it also tells us after every bag update.
-function ns.WatchBis()
-    local api = ForeverLevelingBiS_API
-    if type(api) ~= "table" or type(api.OnChanged) ~= "function" then return end
-    pcall(api.OnChanged, function()
-        if not AnyShown() then dirty = true return end
-        for _, list in ipairs({ entries, bankWin.f:IsShown() and bankEntries or nil }) do
-            for _, e in ipairs(list) do
-                if e.info and not e.otherChar and ns.BisArrow(e.info.hyperlink) ~= e.upgrade then
-                    QueueRefresh()
-                    return
-                end
-            end
-        end
-    end)
-end
-
 ---------------------------------------------------------------------------
 -- Overview: a window of its own about your character: what your things are worth, your quest items
 -- and what sells over its average price. It only shows: selling and destroying stay in the bags window.
@@ -3367,12 +3350,11 @@ do
     local function QuestItems()
         Head("Quest items in your bags")
         local n = { log = 0, open = 0, other = 0, done = 0, unknown = 0 }
-        local over, sell, sellValue, loading, noDB, any = {}, 0, 0, nil, nil, false
+        local over, sell, sellValue, any = {}, 0, 0, false
         for _, e in ipairs(entries) do
             if e.info and e.verdict == "Q" then
                 any = true
                 local a = ns.QuestAdvice(e.info.itemID, e.questStart, e.name)
-                loading, noDB = loading or a.loading, noDB or a.noDB
                 if e.canDestroy then
                     over[#over + 1] = e
                 elseif e.canSell then
@@ -3398,9 +3380,7 @@ do
         if n.open > 0 then Row("Quest not taken yet", n.open) end
         if n.other > 0 then Row("Another class or race", n.other) end
         if n.done > 0 then Row("Quest done", n.done) end
-        if n.unknown > 0 then Row((loading or noDB) and "Quest not known yet" or "No quest known", n.unknown) end
-        if loading then Row("Reading Questie's quests...", "", GREY)
-        elseif noDB then Row("Install Questie to know more about them.", "", GREY) end
+        if n.unknown > 0 then Row("No quest known", n.unknown) end
         if sell > 0 then Row("Can sell: no known quest needs them " .. Items(sell), ns.Money(sellValue), nil, GREEN) end
         if #over > 0 then
             Row("Can destroy: no quest needs them", #over, nil, GREEN)
@@ -4125,11 +4105,7 @@ local function AddVerdictLines(tooltip)
             local c = colors[r.state] or colors.open
             tooltip:AddDoubleLine(r.kind .. ": " .. r.title, r.text, 0.85, 0.85, 0.85, c[1], c[2], c[3])
         end
-        if advice.noDB and #advice.rows == 0 then
-            tooltip:AddLine("Install Questie to see which quest it's for.", 0.5, 0.5, 0.5, true)
-        elseif advice.loading then
-            tooltip:AddLine("Reading Questie's quests...", 0.5, 0.5, 0.5)
-        elseif #advice.rows == 0 and not advice.hidden then
+        if #advice.rows == 0 and not advice.hidden then
             tooltip:AddLine("No quest known for it.", 0.5, 0.5, 0.5)
         end
     elseif ns.QuestUses and e.info and e.info.itemID and not e.otherChar then
@@ -4735,7 +4711,6 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         PlaceWindow(bankWin, "TOPLEFT", 40, -110)
         HideBlizzardBags()
         HideBlizzardBank(not db.blizzBank)
-        ns.WatchBis()
         C_Timer.After(4, ns.NewsAtLogin)
         -- your bags, for your other characters to see (once the game has loaded them)
         C_Timer.After(5, function()

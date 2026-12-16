@@ -2,7 +2,7 @@
 
 **All your bags in one window, with every item sorted by what to do with it: Keep, Quest, Auction, Disenchant or Sell.**
 
-Made for **World of Warcraft: Forever**. Light, free, and it needs no other addon (with **Questie** installed it also knows which quest each quest item is for).
+Made for **World of Warcraft: Forever**. Light, free, and it needs no other addon: what it knows about professions, quests and prices comes with it.
 
 ## Why Bags QoL?
 Most bag addons only put your items in order. Bags QoL also tells you **what each item is worth to you**: keep it, post it at the auction house, disenchant it or sell it to a vendor. It reads the auction house by itself, so you don't need Auctionator or TSM.
@@ -18,7 +18,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **Free slots on the game's bag bar**: the backpack button shows for example **5/89**, orange when space is running out and red when your bags are full (optional).
 - **New items glow** until you hover them.
 - **Item level on weapons and armor**, and **BoE** on items that bind on equip and are not bound yet (optional).
-- **Upgrade arrows** from **Forever Leveling BiS**, when it is installed and its **Bag upgrades** setting is on: green for an upgrade now, blue for later, gold for level 60. Those items are always kept. Without it there are no arrows.
+- **Upgrade arrows**: a green arrow on gear of a higher item level than what you wear in that slot. Those items are kept.
 - **Make Room**: when your bags are almost full, quest items you no longer need and that nobody pays for, then the cheapest items in Sell get the numbers **1, 2, 3**, and the **Make room** button destroys number 1 to free a slot. It always asks first, one item per click. The free-slot count turns orange, then red when your bags are full. Set when it starts in the options or with `/qb room <number>`.
 - **Drag an item onto a section** (Keep, Quest, Auction, Disenchant or Sell) to choose its label yourself. While you hold it, the sections light up and all five labels show at the bottom of the window. **Alt+click** puts it back to automatic, or makes an automatic item always Keep.
 
@@ -28,7 +28,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - Items that **start a quest** always go to Quest, with the quest and whether you took it.
 - **Materials quests ask for** (cloth, hides, fangs...) list those quests in their tooltip, and are **kept** while a quest in your log needs them, so Sell all leaves them alone.
 - Nothing is ever sold or destroyed by itself: Bags QoL only tells you.
-- Which quest an item is for comes from **QuestieDB** (installed with Questie), read only if it is there. Without it you still see the quests an item starts and the quests in your log.
+- Which quest an item is for comes with Bags QoL (the classic quests). WoW Forever's own new quests are known from your quest log, and remembered once seen there; their items are never called safe to destroy.
 
 ### Selling and the auction house
 - **One scan for all your characters** of the same server and faction: they share prices and price history.
@@ -79,4 +79,4 @@ Found a bug or have an idea? Leave a comment on the CurseForge page. Please say 
 ## License
 GPL-3.0. See [LICENSE](LICENSE).
 
-The recipes come from the game's own files. The disenchant table and the vendor lists come from the [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPL-3.0). World of Warcraft content belongs to Blizzard Entertainment.
+The recipes, vendor prices and the items that start a quest come from the game's own files. The quests, the disenchant table and the vendor lists come from the [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPL-3.0). World of Warcraft content belongs to Blizzard Entertainment.

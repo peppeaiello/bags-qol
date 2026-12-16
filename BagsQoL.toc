@@ -13,5 +13,6 @@
 Scan.lua
 Data_Professions.lua
 Data_Money.lua
+Data_Quests.lua
 Rules.lua
 BagsQoL.lua
