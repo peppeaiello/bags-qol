@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0
 - Overview: quest items are split into quests not taken yet, repeatable quests, rewards of a quest (keys and tools), WoW Forever items and items no quest uses. Hover a line to see its items, each with its quests, their level and where they are.
 - Quest item tooltips say where a quest you can still do is, whether it is grey for you, and which quest gave you a key or a tool no quest asks for.
 - Overview: the gold of your other characters on this server, as it was when you last played them, and the gold of all of them together.

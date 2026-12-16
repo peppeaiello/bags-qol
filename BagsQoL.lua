@@ -3751,17 +3751,15 @@ end
 -- A release with only fixes leaves the list as it is, and nothing opens.
 ---------------------------------------------------------------------------
 ns.NEWS = {
-    version = "1.8.0",
-    { icon = "INV_Misc_Book_09", title = "No other addon needed",
-      text = "Quests, recipes and prices now come with Bags QoL. Questie is no longer needed." },
-    { icon = "INV_Chest_Chain_05", title = "Upgrade arrow by item level",
-      text = "A green arrow marks gear of a higher item level than what you wear." },
-    { icon = "INV_Fabric_Linen_01", title = "Materials for your professions",
-      text = "Kept while your professions still get skill-ups from them, within 75 points." },
-    { icon = "INV_Misc_Coin_02", title = "A price for each version",
-      text = "Of the Eagle and of the Champion now each have their own price. Scan once." },
-    { icon = "INV_Potion_52", title = "Good food and potions kept",
-      text = "The best food, drink and potions that nothing replaces are no longer too low." },
+    version = "1.9.0",
+    { icon = "INV_Misc_Coin_01", title = "Gold of all your characters",
+      text = "The Overview shows the gold of your other characters on this server." },
+    { icon = "INV_Misc_Note_01", title = "Quest items explained",
+      text = "Repeatable, rewards, Forever items: hover a line in the Overview to see them." },
+    { icon = "INV_Misc_Map_01", title = "Where each quest is",
+      text = "Quest item tooltips show the zone, and when a quest is grey for you." },
+    { icon = "INV_Misc_Coin_02", title = "Soulbound junk sold",
+      text = "Odd soulbound items with no use, like a Gold Nugget, now go to Sell." },
 }
 
 do
