@@ -1032,6 +1032,11 @@ local function AddBadge(b)
     b.sellRim:SetPoint("CENTER", b.sellDot, "CENTER")
     b.sellRim:SetVertexColor(0, 0, 0, 0.9)
     b.sellRim:Hide()
+    -- a favorite: a small gold star (top left, next to the label letter when there is one)
+    b.favStar = b:CreateTexture(nil, "OVERLAY", nil, 7)
+    b.favStar:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_1")
+    b.favStar:SetSize(12, 12)
+    b.favStar:Hide()
 end
 
 local LIQ_COLOR = { fast = { 0.25, 0.95, 0.3 }, slow = { 1, 0.85, 0.2 }, rare = { 1, 0.3, 0.25 } }
@@ -1066,6 +1071,12 @@ local function ShowOverlays(b, e)
     if lc then b.sellDot:SetVertexColor(lc[1], lc[2], lc[3]) end
     b.sellDot:SetShown(lc and true or false) -- (lc can be false: "~= nil" would show it everywhere)
     b.sellRim:SetShown(lc and true or false)
+    local fav = e and e.info and e.fav and true or false
+    if fav then
+        b.favStar:ClearAllPoints()
+        if b.badge:IsShown() then b.favStar:SetPoint("LEFT", b.badge, "RIGHT", 1, 0) else b.favStar:SetPoint("TOPLEFT", 1, -1) end
+    end
+    b.favStar:SetShown(fav)
 end
 
 ---------------------------------------------------------------------------
@@ -1177,7 +1188,7 @@ local function NewButton(bag, slot)
 
     AddBadge(b)
 
-    -- Alt+click: always Keep, or back to the automatic label
+    -- Alt+click: a favorite (always Keep, with a star), or back to the automatic label
     b:HookScript("OnClick", function(self, button)
         if button == "LeftButton" and IsAltKeyDown() and self.itemID and self.bag ~= ns.KEYRING then
             ns.CycleManual(self.itemID)
@@ -1343,9 +1354,14 @@ local function Judge(e, info, isQuest, questID, otherChar)
         tries[info.itemID] = (tries[info.itemID] or 0) + 1
     end
     local manual = db.manual[info.itemID]
+    -- a favorite: always Keep, on every character
+    e.fav = ns.IsFavorite(info.itemID) or nil
+    -- (a label set by hand on this character before it was starred must not come back when the star goes)
+    if e.fav then db.manual[info.itemID], manual = nil, "K" end
     if manual and ns.VERDICT[manual] then
         e.verdict, e.manual = manual, true
-        e.reason = "You chose this label yourself."
+        e.reason = e.fav and "Favorite: always kept. Bags QoL never sells it, destroys it or puts it in the bank."
+            or "You chose this label yourself."
         local vendor = select(11, ns.GetInfo(info.hyperlink or info.itemID)) or 0
         local ah = not info.isBound and ns.AuctionPrice(info.itemID, info.hyperlink) -- (a soulbound one can't be auctioned)
         if ah and ns.VendorPrice and (ns.VendorPrice(info.itemID) or ah) < ah then ah = ns.VendorPrice(info.itemID) end -- (no more than vendors ask)
@@ -1393,12 +1409,14 @@ end
 
 -- Keep is shown in groups (greens of different shades)
 local KEEP_GROUPS = {
+    { key = "fav", label = "Favorites", color = { 1.00, 0.82, 0.25 } },
     { key = "gear", label = "Gear", color = { 0.35, 0.85, 0.45 } },
     { key = "cons", label = "Consumables", color = { 0.55, 0.90, 0.55 } },
     { key = "mats", label = "Materials", color = { 0.40, 0.75, 0.55 } },
     { key = "other", label = "Other", color = { 0.50, 0.70, 0.45 } },
 }
 local function KeepGroup(e)
+    if e.fav then return "fav" end               -- the ones you starred, first
     local c = e.classID
     if e.notWorn then return "cons" end          -- a Spellstone: you use it
     if c == 2 or c == 4 then return "gear" end   -- weapons, armor
@@ -1437,7 +1455,7 @@ for bag = 0, NUM_BAGS do BAG_IDS[#BAG_IDS + 1] = bag end
 function ns.JudgeKey(e, info, otherChar)
     Judge(e, info, false, nil, otherChar)
     e.verdict, e.reason, e.value = "K", "On your keyring: always kept.", 0
-    e.manual, e.canDestroy, e.canSell, e.liq, e.upgrade, e.unsure = nil, nil, nil, nil, nil, nil
+    e.manual, e.canDestroy, e.canSell, e.liq, e.upgrade, e.unsure, e.fav = nil, nil, nil, nil, nil, nil, nil
 end
 
 function ns.HasKeys()
@@ -1875,7 +1893,9 @@ local function LayoutWindow(w)
                             local top = y
                             local subText = ("%d item%s"):format(#sub, #sub == 1 and "" or "s")
                             if not Header(v.label .. "  ·  " .. g.label, g.color, subText, "K_" .. g.key) then Grid(sub) end
-                            zones[#zones + 1] = { label = k, top = top, bottom = y, header = w.headers[usedHeaders] }
+                            -- (dropping an item on Favorites stars it)
+                            zones[#zones + 1] = { label = g.key == "fav" and "F" or k, top = top, bottom = y,
+                                header = w.headers[usedHeaders] }
                         end
                     end
                 else
@@ -1959,6 +1979,10 @@ ns.LayoutWindow = LayoutWindow
 ---------------------------------------------------------------------------
 do
     local held -- { bag, slot, id } of the item on the cursor, when it comes from your bags or bank
+    -- "F": the Favorites, a place to drop on like the five labels (a star in the footer: little room there)
+    local FAV = { label = "Favorites", color = { 1.00, 0.82, 0.25 } }
+    local function V(label) return label == "F" and FAV or ns.VERDICT[label] end
+    local STAR = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:14|t"
 
     -- the entry of the held item, when this window shows it
     local function HeldEntry(w)
@@ -1992,7 +2016,7 @@ do
     end
 
     local function Paint(z, over)
-        local c = z.why and { 0.5, 0.5, 0.5 } or ns.VERDICT[z.label].color
+        local c = z.why and { 0.5, 0.5, 0.5 } or V(z.label).color
         local on = over and not z.why
         z.fill:SetColorTexture(c[1] * 0.5, c[2] * 0.5, c[3] * 0.5, on and 0.65 or z.base)
         for _, t in ipairs(z.edges) do t:SetColorTexture(c[1], c[2], c[3], on and 1 or 0.6) end
@@ -2005,7 +2029,11 @@ do
         local id, link, label, why = e.info.itemID, e.info.hyperlink or e.name, z.label, z.why
         ClearCursor() -- (the item goes back to its slot)
         if why then
-            print(("|cffd4a84bBags QoL|r: %s can't go to %s: %s."):format(link, ns.VERDICT[label].label, why))
+            print(("|cffd4a84bBags QoL|r: %s can't go to %s: %s."):format(link, V(label).label, why))
+        elseif label == "F" then
+            if not ns.IsFavorite(id) then ns.SetFavorite(id, true) end
+        elseif label == "K" and ns.IsFavorite(id) then
+            print(("|cffd4a84bBags QoL|r: %s is a favorite: it's always Keep already (Alt+click removes the star)."):format(link))
         else
             ns.SetManual(id, label)
         end
@@ -2045,7 +2073,9 @@ do
         bg:SetAllPoints()
         bg:SetColorTexture(0.05, 0.04, 0.04, 1)
         bar.zones = {}
-        for i, label in ipairs(ns.ORDER) do
+        local labels = { "F" }
+        for _, l in ipairs(ns.ORDER) do labels[#labels + 1] = l end
+        for i, label in ipairs(labels) do
             local z = NewZone(w, bar, 2)
             z.label, z.base = label, 0.35
             z.text:SetPoint("CENTER")
@@ -2062,7 +2092,8 @@ do
             local why = {}
             for _, label in ipairs(ns.ORDER) do why[label] = Refused(e, label) end
             for _, place in ipairs(w.dropZones or {}) do
-                if place.label ~= e.verdict or e.special then -- (one in a special bag is shown in no section)
+                -- (one in a special bag is shown in no section; a favorite is already Keep: no Keep section for it)
+                if (place.label ~= (e.fav and "F" or e.verdict) and not (e.fav and place.label == "K")) or e.special then
                     used = used + 1
                     local z = w.drops[used]
                     if not z then
@@ -2089,7 +2120,7 @@ do
                 z:ClearAllPoints()
                 z:SetPoint("LEFT", 4 + (i - 1) * (each + 4), 0)
                 z:SetSize(each, FOOTER - 10)
-                z.text:SetText(ns.VERDICT[z.label].label)
+                z.text:SetText(z.label == "F" and STAR or ns.VERDICT[z.label].label)
                 Paint(z, z:IsMouseOver())
             end
             bar:Show()
@@ -2848,7 +2879,7 @@ local function DepositList()
     local list = {}
     for _, e in ipairs(entries) do
         local info = e.info
-        if info and not e.special and e.verdict == "K" and not info.isLocked then
+        if info and not e.special and e.verdict == "K" and not e.fav and not info.isLocked then
             local classID = ItemClass and select(6, ItemClass(info.itemID))
             if classID == 7 then list[#list + 1] = e end
         end
@@ -4008,15 +4039,40 @@ end
 
 -- the label you choose for an item (nil: the automatic one); it's for every copy of it
 function ns.SetManual(itemID, label)
+    if BagsQoLDB and BagsQoLDB.fav then BagsQoLDB.fav[itemID] = nil end -- (another label: no longer a favorite)
     db.manual[itemID] = label
     print(("|cffd4a84bBags QoL|r: %s is now %s."):format(select(2, ns.GetInfo(itemID)) or itemID,
         label and ns.VERDICT[label].label or "automatic"))
     QueueRefresh()
 end
 
--- Alt+click: a label you chose goes back to automatic, an automatic one becomes always Keep
+-- a favorite: always Keep with a star, for every character (saved for the account); Bags QoL never sells it,
+-- destroys it or moves it to the bank
+function ns.IsFavorite(itemID)
+    local f = BagsQoLDB and BagsQoLDB.fav
+    return (itemID and f and f[itemID]) and true or false
+end
+
+function ns.SetFavorite(itemID, on)
+    BagsQoLDB = BagsQoLDB or {}
+    BagsQoLDB.fav = BagsQoLDB.fav or {}
+    BagsQoLDB.fav[itemID] = on or nil
+    if on then db.manual[itemID] = nil end
+    print(("|cffd4a84bBags QoL|r: %s %s."):format(select(2, ns.GetInfo(itemID)) or itemID,
+        on and "is now a favorite: always kept, on all your characters" or "is no longer a favorite"))
+    QueueRefresh()
+end
+
+-- Alt+click: a favorite or a label you chose goes back to automatic, an automatic item becomes a favorite
 function ns.CycleManual(itemID)
-    ns.SetManual(itemID, not db.manual[itemID] and "K" or nil)
+    if ns.IsFavorite(itemID) then
+        db.manual[itemID] = nil -- (back to automatic, whatever another label said before)
+        ns.SetFavorite(itemID, false)
+    elseif db.manual[itemID] then
+        ns.SetManual(itemID, nil)
+    else
+        ns.SetFavorite(itemID, true)
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -4193,7 +4249,7 @@ local function AddVerdictLines(tooltip)
     local c = v.color
     BeginSection(tooltip)
     local right = (e.value and e.value > 0) and ns.Money(e.value) or ""
-    tooltip:AddDoubleLine(v.label .. (e.manual and " (set by you)" or ""), right, c[1], c[2], c[3], 1, 1, 1)
+    tooltip:AddDoubleLine(v.label .. (e.fav and ", favorite" or e.manual and " (set by you)" or ""), right, c[1], c[2], c[3], 1, 1, 1)
     if e.reason then tooltip:AddLine(e.reason, 0.8, 0.8, 0.8, true) end
     -- quest items: each quest it's for, and where you are with it
     if e.verdict == "Q" and ns.QuestAdvice and e.info and e.info.itemID then
@@ -4340,7 +4396,8 @@ local function AddHintLine(tooltip)
     local e = owner and owner.zEntry
     if not e or not e.verdict or e.keyring or owner.zNoHint or not AnyShown() then return end
     if not e.ghost then tooltip:AddLine("Drag it onto a section to change its label.", 0.5, 0.5, 0.5) end
-    tooltip:AddLine(e.manual and "Alt+click: back to the automatic label." or "Alt+click: always Keep.", 0.5, 0.5, 0.5)
+    tooltip:AddLine(e.fav and "Alt+click: no longer a favorite." or e.manual and "Alt+click: back to the automatic label."
+        or "Alt+click: favorite (always kept, with a star).", 0.5, 0.5, 0.5)
     tooltip:Show()
 end
 
@@ -4982,7 +5039,7 @@ SlashCmdList.BAGSQOL = function(msg)
         print("|cffd4a84bBags QoL|r: windows moved back to their place and size.")
     elseif msg == "clear" then
         wipe(db.manual)
-        print("|cffd4a84bBags QoL|r: all labels you set by hand are gone.")
+        print("|cffd4a84bBags QoL|r: all labels you set by hand are gone (your favorites stay: Alt+click one to remove it).")
         QueueRefresh()
     elseif msg == "perf" then
         if perf then PerfStop() else PerfStart() end

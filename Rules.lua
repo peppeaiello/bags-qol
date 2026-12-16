@@ -28,6 +28,9 @@ local KEEP_IDS = {
     [6948] = true,  -- Hearthstone
     [6265] = true,  -- Soul Shard
     [211527] = true, -- Cozy Sleeping Bag
+    -- what lets you into a raid or a dungeon (it's no key: it doesn't go on the keyring)
+    [16309] = "It lets you into Onyxia's Lair: always kept.",       -- Drakefire Amulet
+    [12344] = "It lets you into Upper Blackrock Spire: always kept.", -- Seal of Ascension
 }
 -- Healthstones, Soulstones, Spellstones, Firestones and Hearthstones by their ID, so they are kept in every
 -- language of the game (the names below only catch new ones on English clients)
@@ -709,7 +712,7 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
     if not otherChar and ns.QuestNeeded and ns.QuestNeeded(itemID) then
         return "K", "Keep: a quest in your log needs it.", 0
     end
-    if KEEP_IDS[itemID] then return "K", "Always kept.", 0 end
+    if KEEP_IDS[itemID] then return "K", type(KEEP_IDS[itemID]) == "string" and KEEP_IDS[itemID] or "Always kept.", 0 end
     for _, n in ipairs(KEEP_NAMES) do
         if name:find(n, 1, true) then return "K", "Always kept.", 0 end
     end
