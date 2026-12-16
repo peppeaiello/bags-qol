@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Materials, reagents and other items you can sell at the auction house now show the price your scans found also outside your bags: in the auction house, in chat links and in other windows.
+
 ## 1.9.1
 - Favorites: drag an item onto the star at the bottom of the window, or Alt+click it. It gets a gold star and its own section at the top of Keep, on all your characters, and is never sold, destroyed or put in the bank.
 - The Drakefire Amulet (Onyxia's Lair) and the Seal of Ascension (Upper Blackrock Spire) are always kept: they were offered for disenchanting.

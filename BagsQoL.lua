@@ -4520,13 +4520,47 @@ function ns.DisenchantSummary(tooltip, list)
     tooltip:AddLine("An estimate: each disenchant is a roll.", 0.5, 0.5, 0.5)
 end
 
+-- Outside our bags (the auction house, chat links, other windows), for what isn't gear we compare:
+-- the auction price your scans found. In our bags the label lines already show it.
+function ns.AddMarketLines(tooltip, link, e)
+    if e and e.verdict and AnyShown() then return end
+    local id = link and tonumber(link:match("item:(%d+)"))
+    local book = id and ns.PriceBook and ns.PriceBook()
+    if not book then return end
+    local bindType = select(14, ns.GetInfo(link))
+    if bindType == 1 or bindType == 4 then return end -- (bound when picked up, quest items: never on sale)
+    -- bound already (an item you wear, a chat link of one): the auction house can't have it
+    local name = tooltip.GetName and tooltip:GetName()
+    for i = 2, math.min(tooltip:NumLines(), 6) do
+        local fs = name and _G[name .. "TextLeft" .. i]
+        local t = fs and fs:GetText()
+        if t and (t == ITEM_SOULBOUND or t == ITEM_ACCOUNTBOUND or t == ITEM_BNETACCOUNTBOUND) then return end
+    end
+    local price, version = ns.PriceOf(id, link, book)
+    if not (price and tonumber(price.p) and price.p > 0) then return end
+    BeginSection(tooltip)
+    local when = price.t and (" |cff999999" .. Ago(price.t) .. "|r") or ""
+    local what = (version == "few" or version == "old") and "Auction price, all versions" or "Auction price"
+    tooltip:AddDoubleLine(what .. when, ns.Money(price.p) .. " each", 0.6, 0.8, 1, 1, 1, 1)
+    if price.n then
+        if book.at and price.t and price.t < book.at then
+            -- (u: the last scan couldn't tell the versions apart)
+            local all = book.items[id]
+            if not (version == "own" and all.u and (all.t or 0) >= book.at) then tooltip:AddLine("Not listed at the last scan.", 0.6, 0.8, 1) end
+        else
+            tooltip:AddDoubleLine("Listed at the last scan", BreakUpLargeNumbers and BreakUpLargeNumbers(price.n) or price.n, 0.6, 0.8, 1, 1, 1, 1)
+        end
+    end
+    tooltip:Show()
+end
+
 local function AddSellLines(tooltip)
     if not db or db.hideSellLines or not ns.SellOptions then return end
     local _, link = tooltip:GetItem()
     local owner = tooltip:GetOwner()
     local e = owner and owner.zEntry
     local o = ns.SellOptions(link, e and e.info and e.info.isBound)
-    if not o then return end
+    if not o then ns.AddMarketLines(tooltip, link, e) return end
     local M = ns.Money
     -- only the vendor would pay for it (soulbound, no disenchanting): the comparison would just repeat its price
     local vendorOnly = o.bound and not o.deNet
