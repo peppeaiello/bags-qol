@@ -4120,7 +4120,8 @@ local function AddVerdictLines(tooltip)
             if #rows > 3 then tooltip:AddLine(("...and %d more quests"):format(#rows - 3), 0.6, 0.6, 0.6) end
         end
     end
-    if e.boe and e.verdict == "A" then
+    -- (not on gear you can't wear anyway: equipping it isn't a risk)
+    if e.boe and e.verdict == "A" and not (type(e.reason) == "string" and e.reason:find("You can't use it.", 1, true)) then
         tooltip:AddLine("Unbound: sell it before you equip it.", 0.4, 0.9, 1, true)
     end
     -- the vendor price of one, and of the stack (gear gets it in the comparison lines further down)
