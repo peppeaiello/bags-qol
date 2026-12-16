@@ -989,14 +989,18 @@ do
     end
 
     -- the quest in your log that asks for an item by this name, if any (the game's own objectives: a
-    -- check that needs no data, done before anything is called safe to destroy)
+    -- check that needs no data, done before anything is called safe to destroy), and whether the objective
+    -- names exactly this item ("Name: 1/5"), not just something with its name in it
     local function LogAsksFor(itemName)
         if not (itemName and C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo) then return nil end
         for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
             local q = C_QuestLog.GetInfo(i)
             if q and not q.isHeader and q.questID and C_QuestLog.GetQuestObjectives then
                 for _, o in ipairs(C_QuestLog.GetQuestObjectives(q.questID) or {}) do
-                    if o.type == "item" and o.text and o.text:find(itemName, 1, true) then return q.questID end
+                    if o.type == "item" and o.text and o.text:find(itemName, 1, true) then
+                        local bare = o.text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
+                        return q.questID, bare == itemName
+                    end
                 end
             end
         end
@@ -1108,9 +1112,10 @@ do
         elseif log > 0 then
             reason = "Keep: quest in your log."
         else
-            local asks = not startQuest and LogAsksFor(itemName)
+            local asks, exact = LogAsksFor(itemName)
             if asks then
-                Learn(itemID, asks)
+                -- remembered only for an item the data doesn't know, named exactly (WoW Forever's own quests)
+                if exact and unknown and asks ~= startQuest then Learn(itemID, asks) end
                 reason = "Keep: quest in your log."
             elseif unknown then
                 reason = startQuest and "Starts a quest." or nil
