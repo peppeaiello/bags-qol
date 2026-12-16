@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- A quest item a chain still needs (like the Amulet of Draconic Subversion for the Onyxia attunement) is no longer called safe to destroy when its first quest is done: it stays until the chain is over.
+
 ## 1.9.0
 - Overview: quest items are split into quests not taken yet, repeatable quests, rewards of a quest (keys and tools), WoW Forever items and items no quest uses. Hover a line to see its items, each with its quests, their level and where they are.
 - Quest item tooltips say where a quest you can still do is, whether it is grey for you, and which quest gave you a key or a tool no quest asks for.

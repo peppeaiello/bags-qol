@@ -4201,11 +4201,18 @@ local function AddVerdictLines(tooltip)
         local advice = ns.QuestAdvice(e.info.itemID, e.questStart, name, e.otherChar)
         local colors = { log = { 1, 0.82, 0.2 }, done = { 0.45, 0.85, 0.45 }, closed = { 0.45, 0.85, 0.45 },
             other = { 1, 0.45, 0.4 }, ["repeat"] = { 0.5, 0.75, 1 }, open = { 1, 1, 1 } }
+        -- later quests of its chain: the ones in your log, else only the next one left (not the whole chain)
+        local thenLog, thenShown = false, false
+        for _, r in ipairs(advice.rows) do if r.kind == "Then" and r.state == "log" then thenLog = true end end
         for _, r in ipairs(advice.rows) do
+            local show = r.kind ~= "Then" or r.state == "log"
+                or (not thenLog and not thenShown and (r.state == "open" or r.state == "repeat"))
+            if r.kind == "Then" and show then thenShown = true end
             local c = colors[r.state] or colors.open
-            tooltip:AddDoubleLine(r.kind .. ": " .. r.title, r.text, 0.85, 0.85, 0.85, c[1], c[2], c[3])
+            if show then tooltip:AddDoubleLine(r.kind .. ": " .. r.title, r.text, 0.85, 0.85, 0.85, c[1], c[2], c[3])
             -- where to go, for a quest you can still do
             if r.zone and (r.state == "open" or r.state == "repeat") then tooltip:AddLine("   " .. r.zone, 0.6, 0.6, 0.6) end
+            end
         end
         if #advice.rows == 0 and advice.rewards then
             for _, r in ipairs(advice.rewards) do

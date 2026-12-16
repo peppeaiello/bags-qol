@@ -941,7 +941,8 @@ do
         BagsQoLDB.questLearn[itemID] = l and (l .. " " .. qid) or tostring(qid)
     end
 
-    -- the item's quests: { { questID, "Starts" or "For" }, ... }, and whether the bundled data knows it
+    -- the item's quests: { { questID, "Starts", "For" or "Then" }, ... }, and whether the bundled data knows it
+    -- ("Then": a later quest of the chain of one it is for, that may need it again: a disguise, a key)
     local function ItemQuests(itemID)
         local out, seen = {}, {}
         local raw = ns.ITEM_QUESTS and ns.ITEM_QUESTS[itemID]
@@ -950,7 +951,7 @@ do
                 q = tonumber(q)
                 if not seen[q] then
                     seen[q] = true
-                    out[#out + 1] = { q, k == "S" and "Starts" or "For" }
+                    out[#out + 1] = { q, k == "S" and "Starts" or k == "L" and "Then" or "For" }
                 end
             end
         end
@@ -1099,7 +1100,7 @@ do
         local raw = ns.ITEM_QUESTS and ns.ITEM_QUESTS[itemID]
         if not raw and not Learned(itemID) then return false end
         for _, q in ipairs((ItemQuests(itemID))) do
-            if q[2] == "For" and InLog(q[1]) then return true end
+            if (q[2] == "For" or q[2] == "Then") and InLog(q[1]) then return true end
         end
         return false
     end
@@ -1124,6 +1125,7 @@ do
     function ns.QuestAdvice(itemID, startQuest, itemName, otherChar)
         local rows, seen = {}, {}
         local log, finished, other, open, faction = 0, 0, 0, 0, 0
+        local thenLog, thenOpen = 0, 0 -- of those, later quests of its chain
         local function Row(qid, kind)
             if seen[qid] then return end
             seen[qid] = true
@@ -1138,12 +1140,14 @@ do
                 local p = Progress(qid, itemName)
                 if p then text = text .. " (" .. p .. ")" end
                 log = log + 1
+                if kind == "Then" then thenLog = thenLog + 1 end
             elseif state == "done" or state == "closed" then
                 finished = finished + 1
             elseif state == "other" then
                 other = other + 1
             else
                 open = open + 1
+                if kind == "Then" then thenOpen = thenOpen + 1 end
                 if state == "open" then
                     local f = Facts(qid)
                     text = (f and f[1] > 0) and ("not taken (level %d%s)"):format(f[1], Grey(f[1]) and ", grey for you" or "")
@@ -1175,7 +1179,8 @@ do
         if otherChar then
             reason = nil
         elseif log > 0 then
-            reason = "Keep: quest in your log."
+            reason = log == thenLog and "Keep: the next quest of its chain is in your log, it may need it again."
+                or "Keep: quest in your log."
         else
             local asks, exact = LogAsksFor(itemName)
             if asks then
@@ -1184,6 +1189,8 @@ do
                 reason = "Keep: quest in your log."
             elseif unknown then
                 reason = startQuest and "Starts a quest." or nil
+            elseif thenOpen > 0 and open == thenOpen and finished > 0 then
+                reason = "Its chain of quests isn't over: keep it, the next ones may need it again."
             elseif (#rows == 0 and faction > 0) or (#rows > 0 and open == 0 and finished > 0) then
                 reason = #rows == 0 and "Can destroy: no quest for your faction uses it." or "Can destroy: its quests are done."
             elseif #rows > 0 and open == 0 and finished == 0 and other > 0 then
