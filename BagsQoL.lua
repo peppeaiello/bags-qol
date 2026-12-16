@@ -1035,8 +1035,15 @@ local function AddBadge(b)
     -- a favorite: a small gold star (top left, next to the label letter when there is one)
     b.favStar = b:CreateTexture(nil, "OVERLAY", nil, 7)
     b.favStar:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_1")
-    b.favStar:SetSize(12, 12)
+    b.favStar:SetSize(16, 16)
     b.favStar:Hide()
+    -- the same star in black, a little bigger, behind it: it reads on any icon
+    b.favEdge = b:CreateTexture(nil, "OVERLAY", nil, 6)
+    b.favEdge:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_1")
+    b.favEdge:SetSize(21, 21)
+    b.favEdge:SetPoint("CENTER", b.favStar, "CENTER", 0, 0)
+    b.favEdge:SetVertexColor(0, 0, 0, 0.9)
+    b.favEdge:Hide()
 end
 
 local LIQ_COLOR = { fast = { 0.25, 0.95, 0.3 }, slow = { 1, 0.85, 0.2 }, rare = { 1, 0.3, 0.25 } }
@@ -1074,9 +1081,10 @@ local function ShowOverlays(b, e)
     local fav = e and e.info and e.fav and true or false
     if fav then
         b.favStar:ClearAllPoints()
-        if b.badge:IsShown() then b.favStar:SetPoint("LEFT", b.badge, "RIGHT", 1, 0) else b.favStar:SetPoint("TOPLEFT", 1, -1) end
+        if b.badge:IsShown() then b.favStar:SetPoint("LEFT", b.badge, "RIGHT", 2, 0) else b.favStar:SetPoint("TOPLEFT", 1, -1) end
     end
     b.favStar:SetShown(fav)
+    b.favEdge:SetShown(fav)
 end
 
 ---------------------------------------------------------------------------
