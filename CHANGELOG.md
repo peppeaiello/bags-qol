@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.2
 - Materials, reagents and other items you can sell at the auction house now show the price your scans found also outside your bags: in the auction house, in chat links and in other windows.
 - Scan: after "Reading 100%" the status now says what it is doing (gear versions still to come, then the prices) instead of staying at 100%. That last part is also about half as long now, so tooltips go back to normal sooner.
 

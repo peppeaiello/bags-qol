@@ -3790,13 +3790,11 @@ end
 -- A release with only fixes leaves the list as it is, and nothing opens.
 ---------------------------------------------------------------------------
 ns.NEWS = {
-    version = "1.9.1",
-    { icon = "Spell_Arcane_StarFire", title = "Favorites",
-      text = "Alt+click an item, or drag it onto the star: it gets a star and is never sold or destroyed." },
-    { icon = "INV_Misc_Head_Dragon_Black", title = "Raid keys kept",
-      text = "The Drakefire Amulet and the Seal of Ascension are always kept." },
-    { icon = "INV_Misc_Note_01", title = "Quest chains",
-      text = "A quest item the next quests of its chain still need stays until the chain is over." },
+    version = "1.9.2",
+    { icon = "INV_Misc_Coin_02", title = "Prices everywhere",
+      text = "Materials show their auction price also in the auction house, in chat links and in other windows." },
+    { icon = "INV_Misc_PocketWatch_01", title = "Shorter scan",
+      text = "After Reading 100% the scan says what it is doing, and that last part is about half as long." },
 }
 
 do
