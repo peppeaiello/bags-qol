@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.1
 - The Bags QoL: Scan tab now goes after every other tab under the auction house window (Auctionator's too) and no longer moves them: with Auctionator, its tabs were pushed to the far side of the screen.
 - The Scan tab keeps the same width while it scans (shorter status text): before, "Receiving 60,416 auctions..." made it grow past the edge of the screen.
 - With no room left for the Scan tab in the row (more tabs than the window is wide), it becomes a button inside the window, at the bottom next to your gold, clear of other buttons.
