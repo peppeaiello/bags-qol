@@ -506,12 +506,20 @@ end
 local A = C_AuctionHouse
 local scan -- nil when idle
 local button
+local inside -- the same button, plain, inside the window: when the row of tabs has no room left for ours
 
 local function SetStatus(text)
     if not button or button.status == text then return end
     button.status = text
     button:SetText(text)
-    if button.isTab and PanelTemplates_TabResize then PanelTemplates_TabResize(button, 20, nil, 70) end
+    if inside then inside:SetText(text) end
+    -- always the same width: a long status never makes the tab grow past the screen or push anything
+    if button.isTab and PanelTemplates_TabResize then PanelTemplates_TabResize(button, nil, button.zWidth) end
+end
+
+local function SetAlpha(a)
+    button:SetAlpha(a)
+    if inside then inside:SetAlpha(a) end
 end
 
 local function Num(n)
@@ -556,16 +564,16 @@ local function UpdateButton()
     if scan then return end
     if doneUntil and GetTime() < doneUntil then
         SetStatus(doneText)
-        button:SetAlpha(1)
+        SetAlpha(1)
         return
     end
     local left = ns.CooldownLeft()
     if left > 0 then
         SetStatus(("Next scan in %d:%02d"):format(math.floor(left / 60), left % 60))
-        button:SetAlpha(0.6)
+        SetAlpha(0.6)
     else
         SetStatus("Bags QoL: Scan")
-        button:SetAlpha(1)
+        SetAlpha(1)
     end
 end
 
@@ -672,7 +680,7 @@ local function Finish(found, rows, snaps, watch)
         doneText = "List cut short"
         print(("|cffd4a84bBags QoL|r: only %s auctions arrived, the last time there were %s. Your prices were kept: scan again in 15 minutes."):format(Num(rows), Num(book.lastRows)))
     elseif count > 0 then
-        doneText = ("Done: %s prices"):format(Num(count))
+        doneText = ("Done: %s"):format(Num(count))
         print(("|cffd4a84bBags QoL|r: auction house scanned - prices of %s items from %s auctions. The game allows the next full scan in 15 minutes."):format(Num(count), Num(rows)))
     else
         doneText = "Nothing received"
@@ -780,7 +788,7 @@ local function ReadLinksAgain(s, elapsed, start)
         s.wait, s.tries = 0, s.tries + 1
         s.left = (s.left and s.left .. "," or "") .. #s.waiting -- (how many were missing at each try)
         s.lastLeft = #s.waiting
-        SetStatus(("Gear versions: %s to go"):format(Num(#s.waiting)))
+        SetStatus(("Gear: %s to go"):format(Num(#s.waiting)))
         s.redo, s.at, s.waiting = s.waiting, 1, { id = {} }
         redo = s.redo
     end
@@ -818,12 +826,12 @@ reader:SetScript("OnUpdate", function(self, elapsed)
     if s.i >= s.n and s.tries == 0 and not s.allRead then
         s.allRead = true
         Trace("links", { noLinks = #s.waiting })
-        if #s.waiting > 0 and GetLink then SetStatus(("Gear versions: %s to go"):format(Num(#s.waiting))) end
+        if #s.waiting > 0 and GetLink then SetStatus(("Gear: %s to go"):format(Num(#s.waiting))) end
     end
     if s.i >= s.n and not s.linked and ReadLinksAgain(s, elapsed or 0, start) then
         s.linked, s.noLinks = true, #s.waiting
         Trace("prices", { left = s.left })
-        SetStatus("Working out prices")
+        SetStatus("Pricing...")
         for _, itemID in pairs(s.waiting.id) do
             local e = s.found[itemID]
             e.missed = (e.missed or 0) + 1
@@ -867,9 +875,9 @@ end
 -- none), one line in chat and the Scan button glows, until you scan or close the auction house.
 ---------------------------------------------------------------------------
 local function Glow(on)
-    if not button then return end
-    if on and not button.zGlow then
-        local g = button:CreateTexture(nil, "OVERLAY")
+    for _, f in ipairs({ button, inside }) do
+        if on and not f.zGlow then
+        local g = f:CreateTexture(nil, "OVERLAY")
         g:SetTexture("Interface\\Buttons\\UI-Panel-Button-Glow")
         g:SetTexCoord(0, 0.75, 0, 0.609375)
         g:SetBlendMode("ADD")
@@ -882,11 +890,13 @@ local function Glow(on)
         a:SetFromAlpha(0.25)
         a:SetToAlpha(1)
         a:SetDuration(0.8)
-        button.zGlow, button.zGlowAnim = g, anim
+        f.zGlow, f.zGlowAnim = g, anim
+        end
+        if f.zGlow then
+            f.zGlow:SetShown(on)
+            if on then f.zGlowAnim:Play() else f.zGlowAnim:Stop() end
+        end
     end
-    if not button.zGlow then return end
-    button.zGlow:SetShown(on)
-    if on then button.zGlowAnim:Play() else button.zGlowAnim:Stop() end
 end
 
 function ns.StopGlow() Glow(false) end
@@ -959,11 +969,11 @@ waiter:SetScript("OnUpdate", function(self, elapsed)
         return
     end
     if grown and grown >= 4 then -- (nothing more for a while: say that it is still working)
-        SetStatus(("%s auctions, any more? %ds"):format(Num(n), math.ceil(wait - grown)))
+        SetStatus(("%s, more? %ds"):format(Num(n), math.ceil(wait - grown)))
     elseif grown then
-        SetStatus(("Receiving %s auctions..."):format(Num(n)))
+        SetStatus(("Receiving %s"):format(Num(n)))
     else
-        SetStatus(("Waiting for the auction house... %ds"):format(math.floor(now - s.started)))
+        SetStatus(("Waiting... %ds"):format(math.floor(now - s.started)))
     end
 end)
 
@@ -982,7 +992,7 @@ function ns.StartScan()
     local okN, before = pcall(A.GetNumReplicateItems)
     scan = { started = GetTime(), count = okN and tonumber(before) or 0 }
     if ns.StopGlow then ns.StopGlow() end
-    SetStatus("Waiting for the auction house...")
+    SetStatus("Waiting...")
     local ok = pcall(A.ReplicateItems)
     if not ok then
         scan = nil
@@ -1060,19 +1070,80 @@ local function LastTab(parent)
     return best
 end
 
+-- another addon's button (or the game's) under ours inside the window: the frames of the window,
+-- three levels down, that take clicks; pages and panels (big frames) don't count
+local function Hit(parent, mine)
+    local l, r, b, t = mine:GetLeft(), mine:GetRight(), mine:GetBottom(), mine:GetTop()
+    if not (l and r and b and t) then return nil end
+    local found
+    local function Look(frame, depth)
+        for _, child in ipairs({ frame:GetChildren() }) do
+            if found then return end
+            if child ~= mine and child ~= button and not (child.IsForbidden and child:IsForbidden()) then
+                pcall(function()
+                    if not child:IsShown() then return end
+                    local cl, cr, cb, ct = child:GetLeft(), child:GetRight(), child:GetBottom(), child:GetTop()
+                    if not (cl and cr and cb and ct) then return end
+                    local small = cr - cl < 300 and ct - cb < 60
+                    if small and (child:IsObjectType("Button") or child:IsMouseEnabled())
+                        and child:GetEffectiveScale() == mine:GetEffectiveScale()
+                        and cl < r and cr > l and cb < t and ct > b then
+                        found = child
+                    elseif depth < 3 then
+                        Look(child, depth + 1)
+                    end
+                end)
+            end
+        end
+    end
+    Look(parent, 1)
+    return found
+end
+
+-- the plain button at the bottom of the window, right of the money, clear of any other button there;
+-- false if it doesn't fit
+local function PlaceInside(parent)
+    if not inside then return false end
+    local money = parent.MoneyFrameBorder
+    local pl, pb, pr = parent:GetLeft(), parent:GetBottom(), parent:GetRight()
+    if not (money and pl and pb and pr and money:GetRight() and money:GetTop()) then inside:Hide() return false end
+    local x, y = money:GetRight() - pl + 12, (money:GetTop() + money:GetBottom()) / 2 - pb
+    inside:Show()
+    for _ = 1, 8 do
+        if x + inside:GetWidth() > pr - pl - 4 then break end
+        inside:ClearAllPoints()
+        inside:SetPoint("LEFT", parent, "BOTTOMLEFT", x, y)
+        local hit = Hit(parent, inside)
+        if not hit then return true end
+        x = hit:GetRight() - pl + 6
+    end
+    inside:Hide()
+    return false
+end
+
 -- Ours goes last, after every tab already there (the game's, Auctionator's, RestedXP's...). It is
 -- not in the window's list of tabs, so no addon hangs its tabs on ours and moving ours never moves
--- theirs. No room left on the screen: above the window, clear of the close button (or, with no room
--- above either, inside the window's top bar).
+-- theirs. No room left in the row (past the window's right edge): a plain button inside the window,
+-- at the bottom next to the money; no room there either: above the window, clear of the close button
+-- (or, with no room above, inside the window's top bar).
 local function PlaceButton(parent)
     if not button then return end
     local last = LastTab(parent)
     button:ClearAllPoints()
     if last and pcall(button.SetPoint, button, "TOPLEFT", last, "TOPRIGHT", 3, 0) then
-        local right, screen = button:GetRight(), UIParent:GetRight()
-        if not (right and screen and right * button:GetEffectiveScale() > screen * UIParent:GetEffectiveScale()) then return end
-        button:ClearAllPoints()
+        local right, edge = button:GetRight(), parent:GetRight()
+        if right and edge and right * button:GetEffectiveScale() <= (edge + 2) * parent:GetEffectiveScale() then
+            button:Show()
+            if inside then inside:Hide() end
+            return
+        end
     end
+    if PlaceInside(parent) then
+        button:Hide()
+        return
+    end
+    button:ClearAllPoints()
+    button:Show()
     local top, screenTop = parent:GetTop(), UIParent:GetTop()
     if top and screenTop and (top + 2 + (button:GetHeight() or 32)) * button:GetEffectiveScale() > screenTop * UIParent:GetEffectiveScale() then
         button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -160, -2)
@@ -1102,8 +1173,17 @@ function ns.MakeScanButton()
             button = CreateFrame("Button", "BagsQoLScanButton", parent, "UIPanelButtonTemplate")
             button:SetSize(150, 22)
         end
-        button:SetScript("OnClick", function() ns.StartScan() end)
-        button:SetScript("OnEnter", function(self)
+        -- the tab's width: enough for its longest status (a longer one is cut short, never wider)
+        if button.isTab and PanelTemplates_TabResize then
+            button:SetText("Next scan in 00:00")
+            PanelTemplates_TabResize(button, 20, nil, 70)
+            button.zWidth = button:GetWidth()
+            button.status = nil
+            -- the game's tab sizes itself to its text each time it shows: back to ours
+            button:HookScript("OnShow", function(self) PanelTemplates_TabResize(self, nil, self.zWidth) end)
+        end
+        local function OnClick() ns.StartScan() end
+        local function OnEnter(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText("Bags QoL: Scan", 1, 1, 1)
             GameTooltip:AddLine("Reads the whole auction house at once: the price of every item and how many are listed. It takes a few minutes: keep the auction house open until it says Done.", 0.8, 0.8, 0.8, true)
@@ -1123,16 +1203,37 @@ function ns.MakeScanButton()
                 GameTooltip:AddLine("No scan yet.", 1, 0.5, 0.3)
             end
             GameTooltip:Show()
-        end)
-        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        -- the countdown on the button
-        local wait = 0
-        button:SetScript("OnUpdate", function(_, elapsed)
+        end
+        local function OnLeave() GameTooltip:Hide() end
+        -- the countdown on the button; the inside one also steps aside if a button has come under it
+        -- (and every 5 seconds looks whether the row of tabs has room again)
+        local wait, ticks = 0, 0
+        local function OnUpdate(self, elapsed)
             wait = wait + elapsed
-            if wait >= 1 then wait = 0 UpdateButton() end
-        end)
+            if wait < 1 then return end
+            wait = 0
+            UpdateButton()
+            if self ~= inside then return end
+            ticks = ticks + 1
+            if ticks >= 5 or Hit(parent, inside) then
+                ticks = 0
+                PlaceButton(parent)
+            end
+        end
+        inside = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+        inside:SetSize(button.zWidth or 150, 22)
+        inside:Hide()
+        for _, f in ipairs({ button, inside }) do
+            f:SetScript("OnClick", OnClick)
+            f:SetScript("OnEnter", OnEnter)
+            f:SetScript("OnLeave", OnLeave)
+            f:SetScript("OnUpdate", OnUpdate)
+        end
+        -- the game's pages change what sits at the bottom of the window: look again
+        if parent.SetDisplayMode then
+            hooksecurefunc(parent, "SetDisplayMode", function() C_Timer.After(0, function() PlaceButton(parent) end) end)
+        end
     end
-    button:Show()
     UpdateButton()
     -- other addons add their tabs when the window opens: place ours after them
     PlaceButton(parent)
