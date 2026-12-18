@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.0
 - Disenchant next: the button now gives the item to Disenchant only once the spell is cast. If the cast fails (a cooldown, another spell, a second click), nothing happens: before, the item could be equipped instead.
 - Mail and plate count as upgrades only from level 40, and off-hand weapons only for classes that fight with two: before, a hunter kept mail it couldn't wear yet.
 - Spell reagents of other classes go by their price instead of being kept.

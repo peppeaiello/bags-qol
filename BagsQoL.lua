@@ -3809,11 +3809,15 @@ end
 -- A release with only fixes leaves the list as it is, and nothing opens.
 ---------------------------------------------------------------------------
 ns.NEWS = {
-    version = "1.9.2",
-    { icon = "INV_Misc_Coin_02", title = "Prices everywhere",
-      text = "Materials show their auction price also in the auction house, in chat links and in other windows." },
-    { icon = "INV_Misc_PocketWatch_01", title = "Shorter scan",
-      text = "After Reading 100% the scan says what it is doing, and that last part is about half as long." },
+    version = "1.10.0",
+    { icon = "INV_Enchant_Disenchant", title = "Safer Disenchant next",
+      text = "A click gives the item to Disenchant only once the spell is cast: it never equips it by mistake." },
+    { icon = "INV_Scroll_03", title = "Recipe skill",
+      text = "Recipes show the skill they need. Far above yours, they go by their price." },
+    { icon = "INV_Misc_Coin_02", title = "Steadier prices",
+      text = "Cheap items with only one or two on sale go to the vendor; scans follow your other characters' items too." },
+    { icon = "INV_Chest_Chain", title = "Gear for your class",
+      text = "Mail and plate count as upgrades from level 40, off-hand weapons once you can dual wield." },
 }
 
 do
