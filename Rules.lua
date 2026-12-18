@@ -401,6 +401,22 @@ local function TooltipSays(itemID, text)
     return false
 end
 
+-- Cosmetic gear (its tooltip says "Cosmetic"; the item data may call it cloth): only for looks
+local cosmetic = {}
+function ns.IsCosmetic(itemID)
+    if not itemID then return false end
+    if cosmetic[itemID] == nil then
+        local ok, yes = false, nil
+        if C_Item and C_Item.IsCosmeticItem then ok, yes = pcall(C_Item.IsCosmeticItem, itemID) end
+        local Instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        local classID, subclassID
+        if Instant then classID, subclassID = select(6, Instant(itemID)) end
+        cosmetic[itemID] = (ok and yes and true) or (classID == 4 and subclassID == 5)
+            or TooltipSays(itemID, ITEM_COSMETIC) or false
+    end
+    return cosmetic[itemID]
+end
+
 -- Gear the game doesn't let you disenchant: its tooltip says so, or it refused when you tried.
 -- BagsQoLDB.noDE: itemID -> true (never), or the Enchanting skill that was too low for it
 function ns.NoDisenchant(itemID)
@@ -409,7 +425,8 @@ function ns.NoDisenchant(itemID)
     if refused == true then return true end
     if type(refused) == "number" and (ctx.skills and ctx.skills["Enchanting"] or 0) <= refused then return true end
     if noDisenchant[itemID] == nil then
-        noDisenchant[itemID] = TooltipSays(itemID, ITEM_DISENCHANT_NOT_DISENCHANTABLE)
+        -- cosmetic items (like the Red Winter Hat) never give materials
+        noDisenchant[itemID] = ns.IsCosmetic(itemID) or TooltipSays(itemID, ITEM_DISENCHANT_NOT_DISENCHANTABLE)
     end
     return noDisenchant[itemID]
 end
@@ -743,6 +760,9 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
     if classID == 2 or classID == 4 then
         if equipLoc == "INVTYPE_BODY" or equipLoc == "INVTYPE_TABARD" then
             return "K", "Shirt or tabard: kept for looks.", 0
+        end
+        if classID == 4 and ns.IsCosmetic(itemID) then
+            return "K", "Cosmetic: kept for looks.", 0
         end
         -- every class can use a fishing pole (only Fishing skill is needed)
         if classID == 2 and subclassID == 20 then
