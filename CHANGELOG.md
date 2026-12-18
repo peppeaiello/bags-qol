@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Scan: the auction house is much smaller in the morning, when many auctions have run out overnight, and that list was taken for a cut one, so your prices weren't updated. Once two scans at about the same hour agree, Bags QoL remembers that length for 3 days and the next morning's first scan counts.
+- The Argent Dawn Commission is always kept, with what it is for: wear it in the Plaguelands to loot Scourgestones.
+
 ## 1.9.2
 - Materials, reagents and other items you can sell at the auction house now show the price your scans found also outside your bags: in the auction house, in chat links and in other windows.
 - Scan: after "Reading 100%" the status now says what it is doing (gear versions still to come, then the prices) instead of staying at 100%. That last part is also about half as long now, so tooltips go back to normal sooner.

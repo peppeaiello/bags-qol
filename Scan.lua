@@ -10,6 +10,8 @@ local COOLDOWN = 15 * 60  -- seconds between two full scans
 local SETTLE = 20         -- seconds without growth: the list is complete (the server pauses now and then)
 local SHORT_SETTLE = 60   -- the same when it's much shorter than the last one: more is probably coming
 local SHORT = 0.8         -- "much shorter": under this share of the last complete list
+local SHORT_DAYS = 3      -- how long the length of a short list is remembered
+local SHRUNK_HOURS = 3    -- ...and how far from the time of day it was seen at
 local NOTHING = 30        -- seconds after the call without a single auction: nothing is coming
 local LIMIT = 300         -- seconds after the call: read whatever arrived
 ns.OLD_DAYS = 3           -- a price older than this is shown as old
@@ -560,8 +562,26 @@ local function Finish(found, rows, snaps, watch)
     local versions, seen, had = {}, {}, book.versions or {}
     -- a list much shorter than the last one is a cut one: its prices (too high, the cheap auctions are missing)
     -- only fill in for items that have none. Twice about the same length: the auction house did shrink.
-    local short = rows > 0 and rows < SHORT * (book.lastRows or 0)
-        and not (book.shortRows and math.abs(rows - book.shortRows) <= 0.2 * book.shortRows)
+    -- (once two in a row were about as long, that length is remembered for 3 days, whole scans in between,
+    -- with the hour it was seen at: the list is shorter every morning, when many auctions have run out
+    -- overnight, and so the next morning's first one counts at once - only within 3 hours of that time of day,
+    -- so a list cut in the evening isn't taken for it. A single short one is forgotten at the next whole scan.)
+    -- (shortRows: the last short one; shrunkRows: a length seen twice in a row, with the time it was)
+    local function Near(n) return n and math.abs(rows - n) <= 0.2 * n end
+    -- (t: within 3 days of now, and at about the same time of day)
+    local function SameHour(t)
+        if not t or now - t > SHORT_DAYS * 86400 then return false end
+        local d = (now - t) % 86400
+        return math.min(d, 86400 - d) <= SHRUNK_HOURS * 3600
+    end
+    -- two in a row at about the same hour: the auction house did shrink, and its new length is the one to compare with
+    local twice = SameHour(book.shortAt) and Near(book.shortRows)
+    local remembered = not twice and SameHour(book.shrunkAt) and Near(book.shrunkRows)
+    local sameShort = twice or remembered
+    -- (shrunk: shorter than the whole list, but taken as real. Taken from the morning's remembered length,
+    -- the whole list's length stays the one to compare with)
+    local shrunk = sameShort and rows < SHORT * (book.lastRows or 0)
+    local short = rows > 0 and rows < SHORT * (book.lastRows or 0) and not sameShort
     for id, e in pairs(found) do
         -- auctions are missing, or the game didn't give all the links: there may be more of each version
         -- (true: anything may be missing; a number: that many of its auctions came without a link)
@@ -590,7 +610,20 @@ local function Finish(found, rows, snaps, watch)
         end
         if book.versions or not partial then book.versions = versions end
     end
-    if count > 0 and not (scan and (scan.closed or scan.partial)) then book.shortRows = short and rows or nil end
+    if count > 0 and not (scan and (scan.closed or scan.partial)) then
+        if short then
+            book.shortRows, book.shortAt = rows, now
+        else
+            -- (from the remembered length: the same hour of the day as before, today - so it doesn't drift)
+            if shrunk and remembered then
+                book.shrunkRows = rows
+                book.shrunkAt = book.shrunkAt + math.floor((now - book.shrunkAt) / 86400 + 0.5) * 86400
+            elseif shrunk then
+                book.shrunkRows, book.shrunkAt = rows, now
+            end
+            book.shortRows, book.shortAt = nil, nil
+        end
+    end
     -- compare with the previous scan only when this one is complete: a cut-short scan (window closed while
     -- reading, data still arriving, many fewer rows than last time) would count every auction as gone
     if snaps and watch and count > 0 and not (scan and (scan.closed or scan.partial))
@@ -601,7 +634,7 @@ local function Finish(found, rows, snaps, watch)
     if count > 0 and not short then
         book.at, book.lastCount = now, count
         if not (scan and (scan.partial or scan.closed)) then
-            book.lastRows, book.whole = rows, true -- (how long a whole list is: a cut one doesn't count)
+            if not (shrunk and remembered) then book.lastRows, book.whole = rows, true end -- (how long a whole list is: a cut one doesn't count)
         else
             print("|cffd4a84bBags QoL|r: the list was cut short, so this scan doesn't count for price history. Keep the auction house open until it says Done.")
         end

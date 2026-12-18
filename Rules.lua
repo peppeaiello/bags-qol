@@ -31,6 +31,7 @@ local KEEP_IDS = {
     -- what lets you into a raid or a dungeon (it's no key: it doesn't go on the keyring)
     [16309] = "It lets you into Onyxia's Lair: always kept.",       -- Drakefire Amulet
     [12344] = "It lets you into Upper Blackrock Spire: always kept.", -- Seal of Ascension
+    [12846] = "Wear it in the Plaguelands to loot Scourgestones for the Argent Dawn: always kept.", -- Argent Dawn Commission
 }
 -- Healthstones, Soulstones, Spellstones, Firestones and Hearthstones by their ID, so they are kept in every
 -- language of the game (the names below only catch new ones on English clients)
