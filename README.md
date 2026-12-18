@@ -33,7 +33,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - Which quest an item is for comes with Bags QoL (the classic quests). WoW Forever's own new quests are known from your quest log, and remembered once seen there; their items are never called safe to destroy.
 
 ### Selling and the auction house
-- **One scan for all your characters** of the same server and faction: they share prices and price history.
+- **One scan for all your characters** of the same server and faction: they share prices and price history, and each scan follows the items all of them carry.
 - **Built-in auction house scan**: press **Bags QoL: Scan** at the auction house. It reads the whole auction house in a few minutes, so keep the window open until it says Done (the game allows one full scan about every 15 minutes).
 - **Auction price** in every item tooltip, each and for the whole stack, and how long ago your scans found it. Materials and other items show it also outside your bags: in the auction house, in chat links and in other windows. Gear "of the Eagle", "of the Champion" and so on has **a price for each version**.
 - **Vendor vs auction vs disenchant** in the tooltip of green and blue gear: what disenchanting gives, what each option pays, and which one **pays most**.

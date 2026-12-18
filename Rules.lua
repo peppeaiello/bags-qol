@@ -61,7 +61,7 @@ local WEAPON = {
     MAGE    = { [7] = 1, [10] = 1, [15] = 1, [19] = 1 },
     PRIEST  = { [4] = 1, [10] = 1, [15] = 1, [19] = 1 },
     ROGUE   = { [2] = 1, [3] = 1, [4] = 1, [7] = 1, [13] = 1, [15] = 1, [16] = 1, [18] = 1 },
-    DRUID   = { [4] = 1, [5] = 1, [6] = 1, [10] = 1, [13] = 1, [15] = 1 },
+    DRUID   = { [4] = 1, [5] = 1, [10] = 1, [13] = 1, [15] = 1 }, -- (no polearms in the Classic era)
     HUNTER  = { [0] = 1, [1] = 1, [2] = 1, [3] = 1, [6] = 1, [7] = 1, [8] = 1, [10] = 1, [13] = 1, [15] = 1, [16] = 1, [18] = 1 },
     SHAMAN  = { [0] = 1, [1] = 1, [4] = 1, [5] = 1, [10] = 1, [13] = 1, [15] = 1 },
     WARRIOR = { [0] = 1, [1] = 1, [2] = 1, [3] = 1, [4] = 1, [5] = 1, [6] = 1, [7] = 1, [8] = 1, [10] = 1, [13] = 1, [15] = 1, [16] = 1, [18] = 1 },
@@ -312,6 +312,8 @@ function ns.BeginScan(force)
     end
     -- one-handers: only dual-wielders compare with the lower of both hands; the others with the main hand
     local dual = ctx.class == "WARRIOR" or ctx.class == "ROGUE" or (ctx.class == "HUNTER" and ctx.level >= 20)
+    -- (an off-hand weapon is usable once Dual Wield is learned: warriors and hunters at 20, rogues at 10)
+    if IsPlayerSpell then ctx.dual = IsPlayerSpell(674) else ctx.dual = dual end
     if not dual then ctx.equipped.INVTYPE_WEAPON = EquippedLevel({ 16 }) end
     -- with a two-hander, one-handers and off-hands compete with it, not with the empty off-hand
     local mh = GetInventoryItemLink("player", 16)
@@ -609,6 +611,15 @@ local function BestPrice(itemID, vendor, count, de, bound, link)
         if age and age > ns.OLD_DAYS then
             reason = reason .. (" (price %d days old: scan again)"):format(math.floor(age))
         end
+        -- grey and white items (not gear with versions) whose price comes from one or two listings, for little:
+        -- often a hopeful price nobody pays. The vendor is sure.
+        local e = not link and vendor > 0 and ns.PriceOf(itemID)
+        local quality = e and select(3, GetInfo(itemID))
+        if quality and quality <= 1 and (e.n or 0) < ns.MIN_LIKE and ah * count < 10000 then
+            best, bestValue = "S", vendor * count
+            reason = ("Only %d on sale at the auction house, at %s each: not a price to trust. Vendor for %s."):format(
+                e.n or 0, Money(ah), Money(vendor * count))
+        end
     end
     if de then
         -- (the materials are sold at the auction house: the same cut; and it must pay clearly more)
@@ -771,6 +782,15 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
         local slots = SLOTS[equipLoc]
         local allowed = (classID == 2 and WEAPON or ARMOR)[ctx.class]
         local usable = slots and allowed and allowed[subclassID]
+        local later40
+        -- mail and plate only from level 40; an off-hand weapon only for who fights with two
+        local gate40 = classID == 4 and (ctx.level or 0) < 40 and ((subclassID == 3 and (ctx.class == "HUNTER" or ctx.class == "SHAMAN"))
+            or (subclassID == 4 and (ctx.class == "WARRIOR" or ctx.class == "PALADIN")))
+        if usable and (gate40
+            or (equipLoc == "INVTYPE_WEAPONOFFHAND" and not ctx.dual)) then
+            later40 = gate40
+            usable = nil
+        end
         -- armor: not lighter than what you wear there (a plate wearer doesn't upgrade to cloth)
         local wornSub = classID == 4 and ctx.equippedSub and ctx.equippedSub[equipLoc]
         local lighter = classID == 4 and subclassID >= 1 and subclassID <= 4
@@ -787,7 +807,9 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
         local de = (quality == 2 or quality == 3) and DisenchantValue(quality, itemLevel, classID, itemID, equipLoc) or nil
         local v, value, why = BestPrice(itemID, vendor, count, de, bound, link)
         v, why, value = CheckVersion(v, why, value, itemID, bound, link, vendor, de)
-        if not usable and slots and not TOOLS[itemID] then why = "You can't use it. " .. why end
+        if not usable and slots and not TOOLS[itemID] then
+            why = (later40 and "You can wear it from level 40. " or "You can't use it. ") .. why
+        end
         if quality < 2 then return v, why, value end -- (white gear: a vendor's, as ever)
         return Unsure(v, why, value, itemID, bound, bindType)
     end
@@ -868,8 +890,34 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
             local who = ProfessionUser({ prof })
             local known = who == "you" and KnowsRecipe(itemID)
             if known then who = not bound and ProfessionUser({ prof }, true) or nil end
-            if who == "you" then return "K", "Recipe for your " .. prof .. ".", 0 end
-            if who then return "K", ("Recipe for %s's %s: mail it."):format(who, prof), 0 end
+            -- the skill it needs, against the skill of who can learn it: too far off, it goes by its price
+            local rank = taught and tonumber(taught:match(",(%d+)"))
+            local skill
+            if who == "you" then skill = ctx.skills[prof]
+            elseif who then
+                for _, alt in ipairs(ctx.alts) do if alt.name == who then skill = alt.profs[prof] end end
+            end
+            local need = rank and skill and rank > skill
+                and (" (needs %d, %s %d)"):format(rank, who == "you" and "you have" or "has", skill) or ""
+            -- too far for you: maybe not for another character of yours
+            if who == "you" and rank and skill and rank > skill + REACH and not bound then
+                for _, alt in ipairs(ctx.alts) do
+                    local s = alt.profs[prof]
+                    if s and rank <= s + REACH then
+                        return "K", ("Recipe for %s's %s%s: mail it."):format(alt.name, prof,
+                            rank > s and (" (needs %d, has %d)"):format(rank, s) or ""), 0
+                    end
+                end
+            end
+            -- (a soulbound one can't be sold or mailed: kept for when your skill gets there)
+            if rank and skill and rank > skill + REACH and not bound then
+                local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
+                return Unsure(v, (who == "you" and "Recipe for your %s at %d (you have %d): far off. "
+                    or ("Recipe for " .. who .. "'s %s at %d (has %d): far off. ")):format(prof, rank, skill) .. why,
+                    value, itemID, bound, bindType)
+            end
+            if who == "you" then return "K", "Recipe for your " .. prof .. need .. ".", 0 end
+            if who then return "K", ("Recipe for %s's %s%s: mail it."):format(who, prof, need), 0 end
             if known then
                 local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
                 return Unsure(v, "You already know it. " .. why, value, itemID, bound, bindType)
@@ -894,6 +942,12 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
         end
         if info.isBound then return "K", "Soulbound: it can't go on the auction house.", 0 end
         return "K", "No auction price: kept.", 0
+    end
+
+    -- Spell reagents of other classes (a Light Feather in a hunter's bags): by price
+    if reagent and not otherChar then
+        local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
+        return v, "A reagent for other classes. " .. why, value
     end
 
     -- Ammo and quivers: by price when your class doesn't shoot

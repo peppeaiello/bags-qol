@@ -1874,6 +1874,10 @@ local function LayoutWindow(w)
                 g[#g + 1] = e
             end
         end
+        -- before the first scan nearly everything is Keep: say why, at the top (it goes with the first scan)
+        if ns.HasPrices and not ns.HasPrices() then
+            Header("Scan the auction house to sort by price", { 0.6, 0.6, 0.6 }, cols >= 8 and "Bags QoL: Scan" or "")
+        end
         for _, k in ipairs(ns.ORDER) do
             local list = groups[k]
             if #list > 0 then
@@ -2953,7 +2957,9 @@ do
 local DISENCHANT_ID = 13262
 local deButton = FlatButton(UIParent, "Disenchant next", 104, "SecureActionButtonTemplate")
 deButton:RegisterForClicks("AnyUp", "AnyDown")
-deButton:SetAttribute("type", "macro")
+-- the spell with the item as its target: the game uses the item only while Disenchant waits for one, so a cast
+-- that fails (cooldown, another cast going on, a second click) never equips the item, as a macro's /use would
+deButton:SetAttribute("type", "spell")
 deButton:Hide()
 
 local function KnowsDisenchant()
@@ -2997,14 +3003,17 @@ function ns.PlaceDisenchant(header)
     local e = header and KnowsDisenchant() and NextToDisenchant()
     local name = e and DisenchantName()
     if not (e and name) then
-        deButton.zBag, deButton.zSlot = nil, nil
-        deButton:SetAttribute("macrotext", nil)
+        deButton.zBag, deButton.zSlot, deButton.zItem = nil, nil, nil
+        deButton:SetAttribute("spell", nil)
         deButton:Hide()
         return
     end
-    deButton.zBag, deButton.zSlot = e.bag, e.slot
+    deButton.zBag, deButton.zSlot, deButton.zItem = e.bag, e.slot, e.info.itemID
     if deButton:GetParent() ~= bagWin.content then deButton:SetParent(bagWin.content) end
-    deButton:SetAttribute("macrotext", ("/cast %s\n/use %d %d"):format(name, e.bag, e.slot))
+    deButton:SetAttribute("type", "spell")
+    deButton:SetAttribute("spell", name)
+    deButton:SetAttribute("target-bag", e.bag)
+    deButton:SetAttribute("target-slot", e.slot)
     deButton:ClearAllPoints()
     -- a secure button can't be anchored to a text (a region), only to a frame: anchor it to the header,
     -- left of its value text
@@ -3019,8 +3028,18 @@ deEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
 -- when the game refuses to disenchant an item, remember it: no more Disenchant label for it
 deEvents:RegisterEvent("UI_ERROR_MESSAGE")
 local tried, triedAt -- the item of the last click on the button, and when
-deButton:HookScript("PreClick", function(self)
+deButton:HookScript("PreClick", function(self, _, down)
+    -- (each click comes twice, pressed and released: only one of them acts, as the game's setting says)
+    local onDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") or false
+    if (down and true or false) ~= onDown then return end
     local s = self.zBag and SlotInfo(self.zBag, self.zSlot)
+    -- the bags changed since the button was placed (sorted, moved): no click on what is there now
+    if not InCombatLockdown() and (not s or s.itemID ~= self.zItem) then
+        self:SetAttribute("type", nil)
+        tried = nil
+        if ns.Refresh then C_Timer.After(0.3, ns.Refresh) end
+        return
+    end
     tried, triedAt = s and s.itemID, GetTime()
 end)
 deEvents:SetScript("OnEvent", function(_, event, _, message)

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+- Disenchant next: the button now gives the item to Disenchant only once the spell is cast. If the cast fails (a cooldown, another spell, a second click), nothing happens: before, the item could be equipped instead.
+- Mail and plate count as upgrades only from level 40, and off-hand weapons only for classes that fight with two: before, a hunter kept mail it couldn't wear yet.
+- Spell reagents of other classes go by their price instead of being kept.
+- Recipes show the skill they need ("needs 260, you have 143"). One that needs far more than your skill (over 75 points) goes by its price, like materials.
+- Grey and white items whose auction price comes from only one or two listings, for little, go to the vendor: that price is often never paid.
+- Each scan now follows the price history of the items your other characters carry too, not only yours.
+- Before the first scan, the bags window says at the top how to sort items by price.
+
 ## 1.9.3
 - Scan: the auction house is much smaller in the morning, when many auctions have run out overnight, and that list was taken for a cut one, so your prices weren't updated. Once two scans at about the same hour agree, Bags QoL remembers that length for 3 days and the next morning's first scan counts.
 - The Argent Dawn Commission is always kept, with what it is for: wear it in the Plaguelands to loot Scourgestones.

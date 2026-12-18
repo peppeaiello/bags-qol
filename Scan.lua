@@ -220,6 +220,31 @@ local function WatchList()
             sales[s.id] = w
         end
     end
+    -- and what your other characters of this server and faction carry (from the copies saved when you last
+    -- played them): one scan follows the prices for all of them
+    local db, me = BagsQoLDB, (UnitName("player") or "") .. "-" .. ns.Realm()
+    local server, faction = ns.ServerId(), UnitFactionGroup("player")
+    -- (seen when that copy was saved: what an alt not played for a while carried is dropped in time)
+    local function Follow(slots, t)
+        if type(t) ~= "number" then return end
+        for _, s in pairs(type(slots) == "table" and slots or {}) do
+            if type(s) == "table" and s.id and not s.bound then
+                local w = sales[s.id] or {}
+                w.seen = math.max(w.seen or 0, t)
+                sales[s.id] = w
+            end
+        end
+    end
+    for key, c in pairs(db and type(db.inv) == "table" and db.inv or {}) do
+        local ch = type(db.chars) == "table" and db.chars[key]
+        -- (only characters known to be of this server and faction)
+        local same = type(ch) == "table" and ch.server and ch.server == server and ch.faction == faction
+        if key ~= me and type(c) == "table" and same then
+            if type(c.bagsCopy) == "table" then Follow(c.bagsCopy.slots, c.bagsCopy.t) end
+            local b = type(db.banks) == "table" and db.banks[key]
+            if type(b) == "table" then Follow(b.slots, b.t) end
+        end
+    end
     local watch = {}
     for id, w in pairs(sales) do
         if now - (w.seen or 0) > WATCH_DAYS * 86400 then
