@@ -1000,14 +1000,30 @@ end
 -- The button: a tab like the others under the auction house window (Buy, Sell, Auctions...),
 -- placed after the last one. It doesn't open a page: it starts the scan.
 ---------------------------------------------------------------------------
+-- true if frame is placed (directly or through others) relative to target: anchoring target to it
+-- would make a loop, which the game refuses
+local function AnchoredTo(frame, target, depth)
+    depth = depth or 0
+    if depth > 20 or not frame or not frame.GetNumPoints then return false end
+    local ok, n = pcall(frame.GetNumPoints, frame)
+    if not ok or not n then return false end
+    for i = 1, n do
+        local _, rel = frame:GetPoint(i)
+        if rel == target or (rel and AnchoredTo(rel, target, depth + 1)) then return true end
+    end
+    return false
+end
+
 -- the rightmost tab under the window (the game's and other addons' tabs)
 local function LastTab(parent)
     local bottom = parent:GetBottom()
     if not bottom then return nil end
-    local left, rightEdge = parent:GetLeft(), parent:GetRight()
+    -- (a tab may reach past the window, up to the edge of the screen)
+    local left = parent:GetLeft()
+    local rightEdge = (UIParent:GetRight() or 0) * UIParent:GetEffectiveScale() / parent:GetEffectiveScale()
     local best, bestRight
     local function Check(child)
-        if child ~= button and child:IsShown() and child:IsObjectType("Button") then
+        if child ~= button and child:IsShown() and child:IsObjectType("Button") and not AnchoredTo(child, button) then
             local top, l, right = child:GetTop(), child:GetLeft(), child:GetRight()
             -- a tab hangs below the window: its top is near the window's bottom edge
             if top and l and right and math.abs(top - bottom) < 12 and l >= left - 5 and l <= rightEdge
@@ -1023,40 +1039,45 @@ local function LastTab(parent)
             if not sameScale or child:GetEffectiveScale() == parent:GetEffectiveScale() then Check(child) end
         end)
     end
-    for _, child in ipairs({ parent:GetChildren() }) do SafeCheck(child, false) end
+    -- some addons keep their tabs in a small holder frame of their own, sitting in the row of tabs
+    -- (Auctionator's): look inside those too
+    local function Look(frame, sameScale, depth)
+        for _, child in ipairs({ frame:GetChildren() }) do
+            SafeCheck(child, sameScale)
+            if depth < 3 and child ~= button and not (child.IsForbidden and child:IsForbidden()) then
+                pcall(function()
+                    local top = child:GetTop()
+                    if child:IsShown() and not child:IsObjectType("Button") and top and math.abs(top - bottom) < 12 then
+                        Look(child, sameScale, depth + 1)
+                    end
+                end)
+            end
+        end
+    end
+    Look(parent, false, 1)
     -- some addons parent their tab elsewhere: look at the top-level frames too
-    for _, child in ipairs({ UIParent:GetChildren() }) do SafeCheck(child, true) end
+    Look(UIParent, true, 3)
     return best
 end
 
--- true if frame is placed (directly or through others) relative to target: anchoring target to it
--- would make a loop, which the game refuses
-local function AnchoredTo(frame, target, depth)
-    depth = depth or 0
-    if depth > 20 or not frame or not frame.GetNumPoints then return false end
-    local ok, n = pcall(frame.GetNumPoints, frame)
-    if not ok or not n then return false end
-    for i = 1, n do
-        local _, rel = frame:GetPoint(i)
-        if rel == target or (rel and AnchoredTo(rel, target, depth + 1)) then return true end
-    end
-    return false
-end
-
+-- Ours goes last, after every tab already there (the game's, Auctionator's, RestedXP's...). It is
+-- not in the window's list of tabs, so no addon hangs its tabs on ours and moving ours never moves
+-- theirs. No room left on the screen: above the window, clear of the close button (or, with no room
+-- above either, inside the window's top bar).
 local function PlaceButton(parent)
     if not button then return end
     local last = LastTab(parent)
-    if last and AnchoredTo(last, button) then last = nil end -- another addon's tab placed after ours
-    -- (if the place to the right of the tabs is taken by a tab hanging on ours, stay where we are)
-    if not last and button:GetNumPoints() > 0 then
-        local _, rel = button:GetPoint(1)
-        if rel and rel ~= parent then return end
-    end
     button:ClearAllPoints()
-    local ok = last and pcall(button.SetPoint, button, "TOPLEFT", last, "TOPRIGHT", 3, 0)
-    if not ok then
+    if last and pcall(button.SetPoint, button, "TOPLEFT", last, "TOPRIGHT", 3, 0) then
+        local right, screen = button:GetRight(), UIParent:GetRight()
+        if not (right and screen and right * button:GetEffectiveScale() > screen * UIParent:GetEffectiveScale()) then return end
         button:ClearAllPoints()
-        button:SetPoint("TOPRIGHT", parent, "BOTTOMRIGHT", -10, 2)
+    end
+    local top, screenTop = parent:GetTop(), UIParent:GetTop()
+    if top and screenTop and (top + 2 + (button:GetHeight() or 32)) * button:GetEffectiveScale() > screenTop * UIParent:GetEffectiveScale() then
+        button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -160, -2)
+    else
+        button:SetPoint("BOTTOMRIGHT", parent, "TOPRIGHT", -160, 2)
     end
 end
 
@@ -1068,6 +1089,13 @@ function ns.MakeScanButton()
         if ok and b then
             button = b
             button.isTab = true
+            -- the tab template puts it in the window's list of tabs: take it out, so other addons
+            -- line their tabs up after the game's (or each other's), never after ours
+            if type(parent.Tabs) == "table" then
+                for i = #parent.Tabs, 1, -1 do
+                    if parent.Tabs[i] == button then table.remove(parent.Tabs, i) end
+                end
+            end
             if PanelTemplates_DeselectTab then PanelTemplates_DeselectTab(button) end
         else
             -- no tab template on this client: a plain button in the same place

@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- The Bags QoL: Scan tab now goes after every other tab under the auction house window (Auctionator's too) and no longer moves them: with Auctionator, its tabs were pushed to the far side of the screen. With no room left, the tab sits above the window.
+
 ## 1.10.0
 - Disenchant next: the button now gives the item to Disenchant only once the spell is cast. If the cast fails (a cooldown, another spell, a second click), nothing happens: before, the item could be equipped instead.
 - Mail and plate count as upgrades only from level 40, and off-hand weapons only for classes that fight with two: before, a hunter kept mail it couldn't wear yet.
