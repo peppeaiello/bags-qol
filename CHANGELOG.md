@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.3
 - Scan: the auction house is much smaller in the morning, when many auctions have run out overnight, and that list was taken for a cut one, so your prices weren't updated. Once two scans at about the same hour agree, Bags QoL remembers that length for 3 days and the next morning's first scan counts.
 - The Argent Dawn Commission is always kept, with what it is for: wear it in the Plaguelands to loot Scourgestones.
 - Cosmetic items, like the Red Winter Hat, are kept for looks: they were offered for disenchanting, which the game doesn't allow.
