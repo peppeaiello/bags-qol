@@ -12,7 +12,7 @@ local SHORT_SETTLE = 60   -- the same when it's much shorter than the last one: 
 local SHORT = 0.8         -- "much shorter": under this share of the last complete list
 local SHORT_DAYS = 3      -- how long the length of a short list is remembered
 local SHRUNK_HOURS = 3    -- ...and how far from the time of day it was seen at
-local NOTHING = 30        -- seconds after the call without a single auction: nothing is coming
+local NOTHING = 60        -- seconds after the call without a single auction: nothing is coming
 local LIMIT = 300         -- seconds after the call: read whatever arrived
 ns.OLD_DAYS = 3           -- a price older than this is shown as old
 
@@ -674,7 +674,11 @@ local function Finish(found, rows, snaps, watch)
         if ns.StopGlow then ns.StopGlow() end -- fresh prices: no more reminder
     end
     Trace(short and "short" or count > 0 and "done" or "nothing", { rows = rows, partial = scan and scan.partial,
-        closed = scan and scan.closed, missed = scan and scan.missed, links = scan and scan.links, noLinks = scan and scan.noLinks })
+        closed = scan and scan.closed, missed = scan and scan.missed, links = scan and scan.links, noLinks = scan and scan.noLinks,
+        dropped = scan and scan.dropped, waited = scan and scan.waited, ready = scan and scan.ready,
+        events = scan and scan.lastData and true or false })
+    -- nothing at all came (no rows, not one update from the game): the request most likely never counted
+    local prevCall = rows == 0 and scan and not scan.lastData and scan.prevCall
     scan = nil
     if short then
         doneText = "List cut short"
@@ -684,7 +688,9 @@ local function Finish(found, rows, snaps, watch)
         print(("|cffd4a84bBags QoL|r: auction house scanned - prices of %s items from %s auctions. The game allows the next full scan in 15 minutes."):format(Num(count), Num(rows)))
     else
         doneText = "Nothing received"
-        print("|cffd4a84bBags QoL|r: the auction house sent nothing. It allows a full scan about once every 15 minutes: try again later.")
+        -- nothing came, so the request most likely never counted: the button is free again at once
+        if prevCall then Store().lastScanCall = prevCall end
+        print("|cffd4a84bBags QoL|r: the auction house sent nothing. Try again in a minute. If it happens again, another addon probably scanned in the last 15 minutes.")
     end
     doneUntil = GetTime() + 8
     UpdateButton()
@@ -914,10 +920,16 @@ function ns.RemindOldPrices()
     Glow(true)
 end
 
+local SendScan -- (below)
 local events = CreateFrame("Frame")
 events:SetScript("OnEvent", function(_, event)
     if event == "REPLICATE_ITEM_LIST_UPDATE" and scan and not scan.reading then
         scan.lastData = GetTime()
+    elseif event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" and scan and scan.sent and not scan.reading then
+        -- (only counted, for the trace: the event doesn't say which message it was, so ours is never sent twice)
+        scan.dropped = (scan.dropped or 0) + 1
+    elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" and scan and not scan.sent and not scan.reading then
+        SendScan()
     elseif event == "AUCTION_HOUSE_SHOW" then
         ns.MakeScanButton()
         if ns.RemindOldPrices then pcall(ns.RemindOldPrices) end
@@ -925,6 +937,8 @@ events:SetScript("OnEvent", function(_, event)
         if ns.StopGlow then ns.StopGlow() end
         if scan and not scan.reading then
             Trace("stopped", { rows = scan.count })
+            -- closed before a single auction came: the request most likely never counted
+            if scan.prevCall and not scan.lastData and (scan.count or 0) == 0 then Store().lastScanCall = scan.prevCall end
             scan = nil
             print("|cffd4a84bBags QoL|r: scan stopped, because the auction house was closed before the whole list arrived.")
         end
@@ -933,6 +947,8 @@ events:SetScript("OnEvent", function(_, event)
     end
 end)
 events:RegisterEvent("AUCTION_HOUSE_SHOW")
+pcall(events.RegisterEvent, events, "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+pcall(events.RegisterEvent, events, "AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
 events:RegisterEvent("AUCTION_HOUSE_CLOSED")
 events:RegisterEvent("REPLICATE_ITEM_LIST_UPDATE")
 
@@ -947,6 +963,14 @@ waiter:SetScript("OnUpdate", function(self, elapsed)
     if waitTick < 0.25 then return end
     waitTick = 0
     local now = GetTime()
+    if not s.sent then
+        -- the game is still busy with other auction house messages (the window's own searches when it
+        -- opens): ours goes out once it's free, or after 10 seconds anyway
+        local ready = not A.IsThrottledMessageSystemReady or A.IsThrottledMessageSystemReady()
+        if ready or now - s.started >= 10 then SendScan() end
+        if scan ~= s then return end -- the auction house refused it
+        if not s.sent then SetStatus(("Waiting... %ds"):format(math.floor(now - s.started))) return end
+    end
     local ok, n = pcall(A.GetNumReplicateItems)
     n = ok and tonumber(n) or 0
     if n ~= s.count then
@@ -990,20 +1014,32 @@ function ns.StartScan()
     end
     -- an earlier scan's list (ours or another addon's) is still there: only a change of its size means new data
     local okN, before = pcall(A.GetNumReplicateItems)
-    scan = { started = GetTime(), count = okN and tonumber(before) or 0 }
+    scan = { started = GetTime(), count = okN and tonumber(before) or 0, prevCall = Store().lastScanCall or 0 }
     if ns.StopGlow then ns.StopGlow() end
     SetStatus("Waiting...")
+    Store().scanTrace = nil
+    Trace("waiting", { start = time() })
+    waiter:Show() -- sends the request as soon as the game can (SendScan)
+end
+
+-- The request itself, sent once: the waiter (or the game's "ready" event) calls it as soon as the
+-- auction house can take a message.
+function SendScan()
+    local s = scan
+    if not s or s.sent or s.reading then return end
+    if A.IsThrottledMessageSystemReady then s.ready = A.IsThrottledMessageSystemReady() and true or false end
     local ok = pcall(A.ReplicateItems)
     if not ok then
         scan = nil
+        Store().lastScanCall = s.prevCall
         print("|cffd4a84bBags QoL|r: the auction house refused the scan. Try again later.")
         UpdateButton()
         return
     end
+    local now = GetTime()
+    s.waited = s.waited or math.floor(now - s.started)
+    s.sent, s.started = true, now
     Store().lastScanCall = time() -- the 15 minutes start only when the request really went out
-    Store().scanTrace = nil
-    Trace("waiting", { start = time() })
-    waiter:Show()
 end
 
 ---------------------------------------------------------------------------

@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Scan: the request waits until the auction house can take it, the wait for the first auctions is longer (60 seconds), and when nothing at all arrives the 15-minute countdown doesn't start, so you can try again at once.
+
 ## 1.10.1
 - The Bags QoL: Scan tab now goes after every other tab under the auction house window (Auctionator's too) and no longer moves them: with Auctionator, its tabs were pushed to the far side of the screen.
 - The Scan tab keeps the same width while it scans (shorter status text): before, "Receiving 60,416 auctions..." made it grow past the edge of the screen.
