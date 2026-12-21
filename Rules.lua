@@ -640,6 +640,42 @@ local function BestPrice(itemID, vendor, count, de, bound, link)
     return best, bestValue, reason
 end
 
+-- The special bags for gathered materials (Leatherworking, Inscription, Herbs, Enchanting, Engineering, Gems, Mining):
+-- their titles say what is in them is worth. Not quivers, ammo pouches, soul bags and keyrings: that is for using.
+function ns.IsGoodsBag(family)
+    return family and bit and bit.band(family, 8 + 16 + 32 + 64 + 128 + 512 + 1024) ~= 0 or false
+end
+
+-- What the items in a list would sell for, also those kept for a profession (their own value is 0): the best of
+-- auction and vendor, as in the Auction and Sell sections. Returns the total and one row per item, dearest first:
+-- { id, n = how many, value }. Tools (a Mining Pick) don't count. Before the first scan: 0, nothing to go by.
+function ns.GoodsWorth(list)
+    local total, rows, byID = 0, {}, {}
+    if not ns.HasPrices() then return total, rows end
+    for _, e in ipairs(list or {}) do
+        local info = e.info
+        local id = info and info.itemID
+        if id and e.classID ~= 2 then
+            local n = info.stackCount or 1
+            local vendor = select(11, GetInfo(info.hyperlink or id)) or 0
+            local _, value = BestPrice(id, vendor, n, nil, info.isBound)
+            local row = byID[id]
+            if not row then
+                row = { id = id, n = 0, value = 0 }
+                byID[id] = row
+                rows[#rows + 1] = row
+            end
+            row.n, row.value = row.n + n, row.value + value
+            total = total + value
+        end
+    end
+    table.sort(rows, function(a, b)
+        if a.value ~= b.value then return a.value > b.value end
+        return a.id < b.id
+    end)
+    return total, rows
+end
+
 ---------------------------------------------------------------------------
 -- For the tooltip: vendor, auction and disenchant side by side, for green and blue gear.
 -- Returns nil for anything else. { vendor, ah, ahNet, de, deNet, best, rows = { {id, count, chance, price} },

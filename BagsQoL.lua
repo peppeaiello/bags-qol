@@ -1947,7 +1947,14 @@ local function LayoutWindow(w)
                 local n = #list - free
                 color, note = { 0.85, 0.72, 0.35 }, ("%d key%s"):format(n, n == 1 and "" or "s")
             end
-            if not Header(list[1].bagName or "Special bag", color, note, "bag" .. bag) then Grid(list) end
+            -- a bag for gathered materials: what they are worth, and hovering the title lists them
+            local worth = ns.IsGoodsBag(family) and ns.GoodsWorth(list) or 0
+            if worth > 0 then note = note .. "  ·  " .. ns.Money(worth) end
+            local closed = Header(list[1].bagName or "Special bag", color, note, "bag" .. bag)
+            if worth > 0 then
+                w.headers[usedHeaders].tipFn = function(tt) ns.GoodsSummary(tt, list) end
+            end
+            if not closed then Grid(list) end
         end
         if #empty > 0 then
             if not Header("Empty slots", { 0.55, 0.55, 0.55 }, ("%d free"):format(#empty), "empty") then Grid(empty) end
@@ -4539,6 +4546,23 @@ function ns.DisenchantSummary(tooltip, list)
         tooltip:AddDoubleLine("Worth on the auction house", "~" .. M(total), 1, 0.82, 0, 1, 1, 1)
     end
     tooltip:AddLine("An estimate: each disenchant is a roll.", 0.5, 0.5, 0.5)
+end
+
+-- The title of a bag for gathered materials (Herb Pouch, Mining Sack...): each item, how many and what they sell for
+function ns.GoodsSummary(tooltip, list)
+    local MAX = 15
+    local total, rows = ns.GoodsWorth(list)
+    tooltip:SetText("What is in this bag would sell for", 0.30, 0.75, 0.70)
+    for i = 1, math.min(#rows, MAX) do
+        local r = rows[i]
+        local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(r.id)
+        local pic = icon and ("|T" .. icon .. ":14:14:0:0:64:64:5:59:5:59|t ") or ""
+        tooltip:AddDoubleLine(("  %s%d %s"):format(pic, r.n, MatName(r.id)),
+            r.value > 0 and ns.Money(r.value) or "no price", 0.85, 0.85, 0.85, 1, 1, 1)
+    end
+    if #rows > MAX then tooltip:AddLine(("  and %d more"):format(#rows - MAX), 0.6, 0.6, 0.6) end
+    tooltip:AddDoubleLine("Total", ns.Money(total), 1, 0.82, 0, 1, 1, 1)
+    tooltip:AddLine("The best of auction house and vendor, also for what you keep for a profession.", 0.5, 0.5, 0.5, true)
 end
 
 -- Outside our bags (the auction house, chat links, other windows), for what isn't gear we compare:
