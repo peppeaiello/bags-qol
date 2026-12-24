@@ -716,6 +716,8 @@ local OPTION_LIST = {
       tip = "The backpack button of the game's bag bar shows your free slots out of all of them, for example 5/89 (special bags and the keyring don't count). Orange at the Make Room limit, red when your bags are full. It replaces the game's own number there." },
     { key = "blizzBank", invert = true, label = "Use Bags QoL for the bank",
       tip = "At the banker, your bank opens in the Bags QoL bank window. Turn it off to use the game's bank window (for example to change the settings of your bank tabs)." },
+    { key = "hideMail", invert = true, label = "Mail panel for your characters",
+      tip = "On the Send Mail page, a panel lists what you carry that your other characters can use. Prepare writes the name and attaches the items; you press Send." },
     { head = "Icons and tooltips" },
     { key = "hideOverlays", invert = true, label = "Item level, upgrade arrow and BoE",
       tip = "On weapons and armor: the item level (bottom left), BoE when it binds on equip and isn't bound yet, and a green arrow when its item level is higher than what you wear there." },
@@ -817,6 +819,7 @@ local function Switch(opt)
         if opt.key == "roomAt" and ns.Refresh then ns.Refresh() end
         if opt.key == "roomAt" or opt.key == "hideBarCount" then ns.UpdateBarCount() end
         if opt.key == "newsOff" then ns.UpdateNewsBox() end
+        if opt.key == "hideMail" and ns.UpdateMail then ns.UpdateMail() end
     end
     if opt.count then
         local function Step(text, by, tip)
@@ -1353,7 +1356,7 @@ local function Judge(e, info, isQuest, questID, otherChar)
     e.quest = (isQuest or questID) and true or nil
     e.questStart = questID
     e.otherChar = otherChar or nil
-    local verdict, reason, value, loading, unsure = ns.Evaluate(info, e.quest, questID, e.otherChar)
+    local verdict, reason, value, loading, unsure, mailTo = ns.Evaluate(info, e.quest, questID, e.otherChar)
     -- the arrow: "now" or nil (your own gear of a higher item level than what you wear)
     e.upgrade = not otherChar and verdict == "K" and type(reason) == "string"
         and reason:find("^Higher item level than what you wear") and "now" or nil
@@ -1389,6 +1392,8 @@ local function Judge(e, info, isQuest, questID, otherChar)
     else
         e.verdict, e.reason, e.value = verdict, reason, value or 0
     end
+    -- for another character of yours (the mail panel): not what you labelled or starred yourself, not soulbound
+    e.mailTo = not e.manual and not otherChar and not info.isBound and mailTo or nil
     -- in Sell, but its auction price isn't known: only you sell it, one by one
     e.unsure = (not e.manual and unsure) or nil
     -- a quest item whose quests are all over for you (Make Room offers it first)
@@ -4977,6 +4982,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         HideBlizzardBags()
         HideBlizzardBank(not db.blizzBank)
         C_Timer.After(4, ns.NewsAtLogin)
+        pcall(ns.SetupMail)
         -- your bags, for your other characters to see (once the game has loaded them)
         C_Timer.After(5, function()
             pcall(ns.PriceBook) -- (first: it brings together what older versions saved under other names)
@@ -5169,4 +5175,297 @@ SlashCmdList.BAGSQOL = function(msg)
     else
         if f:IsShown() then CloseAllBags() else OpenAllBags() end -- through the game, so B stays in step
     end
+end
+
+---------------------------------------------------------------------------
+-- The mail panel, beside the game's Send Mail page: what your other characters can use of what you carry (the items
+-- Bags QoL labels "mail it"). Prepare fills in the name and attaches the items; you check and press Send yourself.
+-- (all in one function: Lua allows only 200 locals at the top of a file)
+---------------------------------------------------------------------------
+function ns.SetupMail()
+    local parent = SendMailFrame
+    if ns.mailPanel or not (parent and MailFrame and SendMailNameEditBox and PickupSlot
+        and ClickSendMailItemButton and HasSendMailItem) then return end
+    local W, PADM, LINES = 250, 10, 5
+    local MAX = ATTACHMENTS_MAX_SEND or 12
+    local p = CreateFrame("Frame", "BagsQoLMailPanel", parent, BackdropTemplateMixin and "BackdropTemplate")
+    ns.mailPanel = p
+    p:Hide()
+    p:SetWidth(W)
+    p:SetClampedToScreen(true)
+    p:EnableMouse(true)
+    ns.PaintPanel(p)
+    local title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", PADM, -PADM)
+    title:SetText("Bags QoL: mail")
+    ns.PaintText(title, "title")
+    local sub = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
+    sub:SetText("What your other characters can use")
+    sub:SetTextColor(0.6, 0.6, 0.6)
+    local note = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    note:SetWidth(W - PADM * 2)
+    note:SetJustifyH("LEFT")
+    local rows = {}
+    local job -- the mail being prepared: { key, to, name, list = { { bag, slot, id, count } }, at, slot, since, done }
+
+    local function Say(text, bad)
+        note:SetText(text or "")
+        if bad then note:SetTextColor(1, 0.5, 0.35) else note:SetTextColor(0.85, 0.85, 0.85) end
+    end
+
+    -- { { key, name, class, items = { { id, name, n, prof } }, slots = { { bag, slot, id, count, locked } } }, ... }
+    local function Recipients()
+        ns.BeginScan()
+        local bags, out, byKey = {}, {}, {}
+        ReadBags(bags, BAG_IDS, function(bag) return bag > 0 end)
+        for _, e in ipairs(bags) do
+            local to, info = e.mailTo, e.info
+            if to then
+                local r = byKey[to.key]
+                if not r then
+                    local c = BagsQoLDB.chars[to.key] or {}
+                    r = { key = to.key, first = c.name, surname = c.realm, class = c.class, items = {}, byID = {}, slots = {} }
+                    r.name = c.realm and c.realm ~= "" and (c.name .. " " .. c.realm) or c.name or to.key
+                    byKey[to.key] = r
+                    out[#out + 1] = r
+                end
+                local n = info.stackCount or 1
+                local it = r.byID[info.itemID]
+                if not it then
+                    it = { id = info.itemID, name = e.name, n = 0, prof = to.prof }
+                    r.byID[info.itemID] = it
+                    r.items[#r.items + 1] = it
+                end
+                it.n = it.n + n
+                r.slots[#r.slots + 1] = { bag = e.bag, slot = e.slot, id = info.itemID, count = n, locked = info.isLocked }
+            end
+        end
+        table.sort(out, function(a, b) return a.name < b.name end)
+        return out
+    end
+
+    -- The name as the game's mail wants it, asked to the game: it lists the characters of your account. Only one whose
+    -- first name AND surname are right counts (your characters can share a first name). nil: the game doesn't know it.
+    local function Bare(s) return (tostring(s or ""):gsub("[%s%-']", "")) end
+    local function MailName(r)
+        local want = Bare(r.name)
+        local A = C_AutoComplete or {}
+        local Results, Known = A.GetAutoCompleteResults or GetAutoCompleteResults, A.IsRecognizedName or IsRecognizedName
+        local flags = Enum and Enum.AutoCompleteEntryFlag
+        local mine = flags and flags.AccountCharacter or LE_AUTOCOMPLETE_FLAG_ACCOUNT_CHARACTER or 128
+        local seen, found = {}, nil
+        if Results then
+            for _, text in ipairs({ r.name, r.first or r.name }) do
+                local ok, list = pcall(Results, text, 50, #text, true, mine, 0)
+                for _, x in ipairs(ok and type(list) == "table" and list or {}) do
+                    local n = type(x) == "table" and x.name or x
+                    if type(n) == "string" then
+                        seen[#seen + 1] = n
+                        if not found and Bare(n) == want then found = n end
+                    end
+                end
+                if found then break end
+            end
+        end
+        if not found and Known and r.surname and r.surname ~= "" then
+            for _, n in ipairs({ r.first .. " " .. r.surname, r.first .. "-" .. r.surname }) do
+                local ok, yes = pcall(Known, n, mine, 0)
+                if ok and yes and not found then found = n end
+            end
+        end
+        BagsQoLDB.mailTrace = { asked = r.name, used = found, seen = seen, t = time() } -- (to check it in game)
+        return found
+    end
+
+    local function Attached()
+        local n = 0
+        for i = 1, MAX do if HasSendMailItem(i) then n = n + 1 end end
+        return n
+    end
+
+    -- what you already put in the mail besides items and the name: money, C.O.D. or a message
+    local function Begun()
+        local ok, copper = pcall(MoneyInputFrame_GetCopper, SendMailMoney)
+        if not ok or (copper or 0) > 0 then return "money" end
+        if SendMailCODButton and SendMailCODButton:GetChecked() then return "C.O.D." end
+        if MailEditBox and MailEditBox.GetInputText and (MailEditBox:GetInputText() or "") ~= "" then return "a message" end
+    end
+
+    local Update
+    local wrote -- the last name Prepare wrote: that one it may replace, never one you typed
+
+    local function Stop(text, bad)
+        job = nil
+        Say(text, bad)
+        Update()
+    end
+
+    -- one item at a time: the next one goes only when the game shows this one attached
+    local function Step()
+        local j = job
+        if not j then return end
+        if not p:IsVisible() then job = nil return end
+        if SendMailNameEditBox:GetText() ~= j.box then return Stop("Stopped: the name was changed.", true) end
+        if j.slot then
+            if HasSendMailItem(j.slot) then
+                j.slot, j.done = nil, j.done + 1
+            elseif GetTime() - j.since > 2 then
+                return Stop("The game refused an item. Check what is attached before you send.", true)
+            else
+                return C_Timer.After(0.05, Step)
+            end
+        end
+        local free
+        for i = 1, MAX do if not HasSendMailItem(i) then free = i break end end
+        local x = j.list[j.at]
+        while x do -- (skip what moved or changed in the meantime)
+            local cur = SlotInfo(x.bag, x.slot)
+            if cur and cur.itemID == x.id and (cur.stackCount or 1) == x.count and not cur.isLocked and not cur.isBound then break end
+            j.at = j.at + 1
+            x = j.list[j.at]
+        end
+        if not x or not free then
+            local left = x and #j.list - j.at + 1 or 0
+            local text = j.done == 0 and "Nothing to attach." or j.to and ("Ready for %s. Check it, then press Send."):format(j.name)
+                or ("The game doesn't list %s: write the name yourself, then press Send."):format(j.name)
+            if left > 0 then text = text .. (" %d more: press Prepare again after sending."):format(left) end
+            return Stop(text, j.done == 0 or not j.to)
+        end
+        if GetCursorInfo() then return Stop("Stopped: something is on your mouse pointer.", true) end
+        j.at = j.at + 1
+        PickupSlot(x.bag, x.slot)
+        local kind, id = GetCursorInfo()
+        if kind ~= "item" or id ~= x.id then
+            ClearCursor()
+            return Stop("Stopped: your bags changed. Press Prepare again.", true)
+        end
+        ClickSendMailItemButton(free)
+        if GetCursorInfo() then
+            ClearCursor()
+            return Stop("The game refused an item. Check what is attached before you send.", true)
+        end
+        j.slot, j.since = free, GetTime()
+        C_Timer.After(0.05, Step)
+    end
+
+    local function Prepare(key)
+        if job then return end
+        local r
+        for _, x in ipairs(Recipients()) do if x.key == key then r = x end end
+        if not r then return Update() end
+        local to, box = MailName(r), SendMailNameEditBox:GetText() or ""
+        local same = Bare(box) == Bare(r.name)
+        if not to and same then to = box end -- (the game doesn't list it, but you wrote it yourself)
+        -- never into a mail you already began: it could go to the wrong one, or take your money with it
+        if Attached() > 0 and not same then
+            return Say("There is already something attached: send it or take it out first.", true)
+        end
+        if box ~= "" and not same and box ~= wrote then
+            return Say("Another name is already written: send that mail or clear the name first.", true)
+        end
+        local begun = Begun()
+        if begun then return Say(("This mail already has %s in it: send it or clear it first."):format(begun), true) end
+        if GetCursorInfo() then return Say("Put down what is on your mouse pointer first.", true) end
+        local list = {}
+        for _, s in ipairs(r.slots) do if not s.locked then list[#list + 1] = s end end
+        SendMailNameEditBox:SetText(to or "")
+        SendMailNameEditBox:ClearFocus()
+        wrote = to
+        Say("Attaching...")
+        -- (the subject: the game writes the first item's name there)
+        job = { to = to, box = SendMailNameEditBox:GetText(), name = r.name, list = list, at = 1, done = 0 }
+        Update()
+        Step()
+    end
+
+    local function Row(i)
+        local row = rows[i]
+        if row then return row end
+        row = CreateFrame("Frame", nil, p)
+        row:SetWidth(W - PADM * 2)
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        row.name:SetPoint("TOPLEFT", 0, -7)
+        row.name:SetPoint("RIGHT", row, "RIGHT", -74, 0)
+        row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        row.items = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.items:SetPoint("TOPLEFT", 0, -27)
+        row.items:SetWidth(W - PADM * 2)
+        row.items:SetJustifyH("LEFT")
+        row.items:SetTextColor(0.75, 0.75, 0.75)
+        row.button = FlatButton(row, "Prepare", 70)
+        row.button:SetPoint("TOPRIGHT", 0, -3)
+        row.button.tip = "Writes the name and attaches these items (12 at most in one mail). You check it and press Send."
+        row.button:SetScript("OnClick", function(self) Prepare(self.zKey) end)
+        local line = row:CreateTexture(nil, "BACKGROUND")
+        line:SetTexture("Interface\\Buttons\\WHITE8X8")
+        line:SetPoint("TOPLEFT")
+        line:SetPoint("TOPRIGHT")
+        line:SetHeight(1)
+        ns.PaintTexture(line, "border", 0.5)
+        rows[i] = row
+        return row
+    end
+
+    Update = function()
+        if not parent:IsVisible() or not db or db.hideMail then p:Hide() return end
+        local list = Recipients()
+        -- (the note stays to be read, also when everything went)
+        if #list == 0 and not job and (note:GetText() or "") == "" then p:Hide() return end
+        local y = -44
+        for i, r in ipairs(list) do
+            local row = Row(i)
+            row.name:SetText(r.name)
+            local cc = r.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[r.class]
+            if cc then row.name:SetTextColor(cc.r, cc.g, cc.b) else row.name:SetTextColor(0.9, 0.9, 0.9) end
+            local text = {}
+            for k = 1, math.min(#r.items, #r.items > LINES and LINES - 1 or LINES) do
+                local it = r.items[k]
+                text[k] = ("%d %s (%s)"):format(it.n, it.name, it.prof or "")
+            end
+            if #r.items > LINES then text[#text + 1] = ("and %d more"):format(#r.items - LINES + 1) end
+            row.items:SetText(table.concat(text, "\n"))
+            row.button.zKey = r.key
+            local free = false
+            for _, s in ipairs(r.slots) do if not s.locked then free = true end end
+            row.button:SetShown(free and not job)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", PADM, y)
+            local h = 27 + math.max(12, row.items:GetStringHeight() or 12) + 8
+            row:SetHeight(h)
+            row:Show()
+            y = y - h
+        end
+        for i = #list + 1, #rows do rows[i]:Hide() end
+        note:ClearAllPoints()
+        note:SetPoint("TOPLEFT", PADM, y - 2)
+        local nh = (note:GetText() or "") ~= "" and (note:GetStringHeight() or 12) + 8 or 0
+        p:SetHeight(-y + nh + PADM - 4)
+        p:ClearAllPoints()
+        p:SetPoint("TOPLEFT", MailFrame, "TOPRIGHT", 6, 0)
+        p:Show()
+    end
+
+    -- many events in a row make one update
+    local queued = false
+    local function Queue()
+        if queued or not parent:IsVisible() then return end
+        queued = true
+        C_Timer.After(0.2, function() queued = false Update() end)
+    end
+    ns.UpdateMail = Queue
+    parent:HookScript("OnShow", function() Say("") Queue() end)
+    parent:HookScript("OnHide", function() job = nil Say("") p:Hide() end)
+    local ev = CreateFrame("Frame")
+    for _, name in ipairs({ "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "GET_ITEM_INFO_RECEIVED", "MAIL_SEND_SUCCESS", "MAIL_FAILED" }) do
+        pcall(ev.RegisterEvent, ev, name)
+    end
+    ev:SetScript("OnEvent", function(_, event)
+        if not parent:IsVisible() then return end
+        if event == "MAIL_SEND_SUCCESS" then Say("Sent.")
+        elseif event == "MAIL_FAILED" then Say("The mail was not sent.", true) end
+        Queue()
+    end)
+    if parent:IsVisible() then Queue() end
 end

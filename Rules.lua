@@ -266,12 +266,18 @@ local function ReadAlts(ofKey)
         -- (saved before 1.4.3, without its server)
         return c.realm and c.realm ~= "" and (c.realm == realm or c.realm == GetRealmName())
     end
+    local times = {}
     for key, c in pairs(chars) do
         if type(c) == "table" and key ~= myKey and Here(c) and c.faction == faction and type(c.profs) == "table" then
-            -- the surname too when it has your name
-            out[#out + 1] = { name = c.name == me and c.realm and (c.name .. " " .. c.realm) or c.name, profs = c.profs }
+            out[#out + 1] = { key = key, name = c.name, realm = c.realm, profs = c.profs }
+            times[c.name or ""] = (times[c.name or ""] or 0) + 1
         end
     end
+    -- the surname too when it has your name, or two of them share one
+    for _, a in ipairs(out) do
+        if a.realm and (a.name == me or times[a.name or ""] > 1) then a.name = a.name .. " " .. a.realm end
+    end
+    table.sort(out, function(a, b) return a.key < b.key end) -- (always the same one first)
     return out
 end
 
@@ -796,7 +802,8 @@ end
 -- The verdict of one bag slot
 -- info: C_Container item info; quest: true when the game marks it as a quest item
 -- otherChar: "Name-Surname" of the character of yours whose item it is, or nil: judged for that character
--- Returns label, reason, value, loading, unsure (unsure: no auction price known, so it is never sold by itself)
+-- Returns label, reason, value, loading, unsure (unsure: no auction price known, so it is never sold by itself), and
+-- { key, prof } when another character of yours can use it and you can't: mail it
 ---------------------------------------------------------------------------
 -- Gear with versions, of which only one or two like this one are listed, for clearly more than its label would give:
 -- Auction, to look at it there first (never sold or disenchanted on the price of the other versions)
@@ -818,6 +825,10 @@ local function Unsure(v, why, value, itemID, bound, bindType)
         return v, "No auction price known: check before selling, Sell all skips it. " .. why, value, nil, true
     end
     return v, why, value
+end
+
+local function MailTo(name, prof)
+    for _, alt in ipairs(ctx.alts) do if alt.name == name then return { key = alt.key, prof = prof } end end
 end
 
 local function Evaluate(info, isQuest, startsQuest, otherChar)
@@ -997,7 +1008,7 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
         end
         local later = from and who == "you" and from > (ctx.skills[prof] or 0) and (" (from skill %d)"):format(from) or ""
         if who == "you" then return "K", "Used by your " .. prof .. later .. ".", 0 end
-        if who then return "K", ("Used by %s's %s: mail it."):format(who, prof), 0 end
+        if who then return "K", ("Used by %s's %s: mail it."):format(who, prof), 0, nil, nil, MailTo(who, prof) end
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
         return v, "No profession of yours uses it. " .. why, value
     end
@@ -1027,7 +1038,7 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
                     local s = alt.profs[prof]
                     if s and rank <= s + REACH then
                         return "K", ("Recipe for %s's %s%s: mail it."):format(alt.name, prof,
-                            rank > s and (" (needs %d, has %d)"):format(rank, s) or ""), 0
+                            rank > s and (" (needs %d, has %d)"):format(rank, s) or ""), 0, nil, nil, MailTo(alt.name, prof)
                     end
                 end
             end
@@ -1039,7 +1050,7 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
                     value, itemID, bound, bindType)
             end
             if who == "you" then return "K", "Recipe for your " .. prof .. need .. ".", 0 end
-            if who then return "K", ("Recipe for %s's %s%s: mail it."):format(who, prof, need), 0 end
+            if who then return "K", ("Recipe for %s's %s%s: mail it."):format(who, prof, need), 0, nil, nil, MailTo(who, prof) end
             if known then
                 local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
                 return Unsure(v, "You already know it. " .. why, value, itemID, bound, bindType)
