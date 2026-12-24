@@ -56,7 +56,8 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - Swap bank bags, and **buy bank bag slots** right from the Bags QoL bank window.
 
 ### All your characters
-- **See the bags, bank and gold of your other characters** from anywhere: click your name under the title and pick one.
+- **Mail panel**: on the Send Mail page, a panel lists what you carry that your other characters can use for their professions. **Prepare** writes the name and attaches the items; you check it and press Send (optional).
+- **See the bags, bank and gold of your other characters** from anywhere: click your name under the title and pick one. Items are labelled for the character they belong to: its class, level, professions and gear.
 - **Themes and colors**: six themes, your own background and border colors, and an adjustable background opacity (Options, Appearance, or `/qb look`).
 - **Tarnished Undermine Reals** at the bottom right of the bags, from level 55 or once you have some.
 - Item tooltips show **how many you have** in your bags and bank, on **your other characters**, and in total on your account. Characters with the same name show their surname.

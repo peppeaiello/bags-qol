@@ -3831,11 +3831,11 @@ end
 -- A release with only fixes leaves the list as it is, and nothing opens.
 ---------------------------------------------------------------------------
 ns.NEWS = {
-    version = "1.11.0",
-    { icon = "INV_Misc_Herb_07", title = "Gathering bags show their worth",
-      text = "Herb, mining and other gathering bags show what their contents are worth. Hover the title for the list." },
-    { icon = "INV_Misc_PocketWatch_01", title = "Sturdier scan",
-      text = "It waits longer for the auction house. If nothing arrives, you can try again at once." },
+    version = "1.12.0",
+    { icon = "INV_Letter_15", title = "Mail panel",
+      text = "On the Send Mail page: what your other characters can use. Prepare fills in the mail, you press Send." },
+    { icon = "INV_Misc_Bag_08", title = "Your other characters' bags",
+      text = "Their items are now labelled for them, not for you. Log in once with each character." },
 }
 
 do
@@ -5254,16 +5254,13 @@ function ns.SetupMail()
         local Results, Known = A.GetAutoCompleteResults or GetAutoCompleteResults, A.IsRecognizedName or IsRecognizedName
         local flags = Enum and Enum.AutoCompleteEntryFlag
         local mine = flags and flags.AccountCharacter or LE_AUTOCOMPLETE_FLAG_ACCOUNT_CHARACTER or 128
-        local seen, found = {}, nil
+        local found
         if Results then
             for _, text in ipairs({ r.name, r.first or r.name }) do
                 local ok, list = pcall(Results, text, 50, #text, true, mine, 0)
                 for _, x in ipairs(ok and type(list) == "table" and list or {}) do
                     local n = type(x) == "table" and x.name or x
-                    if type(n) == "string" then
-                        seen[#seen + 1] = n
-                        if not found and Bare(n) == want then found = n end
-                    end
+                    if not found and type(n) == "string" and Bare(n) == want then found = n end
                 end
                 if found then break end
             end
@@ -5274,7 +5271,6 @@ function ns.SetupMail()
                 if ok and yes and not found then found = n end
             end
         end
-        BagsQoLDB.mailTrace = { asked = r.name, used = found, seen = seen, t = time() } -- (to check it in game)
         return found
     end
 
