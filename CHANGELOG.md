@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0
 - Scan: the request waits until the auction house can take it, the wait for the first auctions is longer (60 seconds), and when nothing at all arrives the 15-minute countdown doesn't start, so you can try again at once.
 - Bags for gathered materials (herbs, ore, leather, enchanting, engineering, gems) show what their contents are worth next to the free slots, also what you keep for a profession. Hover the title for the list, dearest first.
 

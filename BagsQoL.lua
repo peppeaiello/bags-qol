@@ -3816,15 +3816,11 @@ end
 -- A release with only fixes leaves the list as it is, and nothing opens.
 ---------------------------------------------------------------------------
 ns.NEWS = {
-    version = "1.10.0",
-    { icon = "INV_Enchant_Disenchant", title = "Safer Disenchant next",
-      text = "A click gives the item to Disenchant only once the spell is cast: it never equips it by mistake." },
-    { icon = "INV_Scroll_03", title = "Recipe skill",
-      text = "Recipes show the skill they need. Far above yours, they go by their price." },
-    { icon = "INV_Misc_Coin_02", title = "Steadier prices",
-      text = "Cheap items with only one or two on sale go to the vendor; scans follow your other characters' items too." },
-    { icon = "INV_Chest_Chain", title = "Gear for your class",
-      text = "Mail and plate count as upgrades from level 40, off-hand weapons once you can dual wield." },
+    version = "1.11.0",
+    { icon = "INV_Misc_Herb_07", title = "Gathering bags show their worth",
+      text = "Herb, mining and other gathering bags show what their contents are worth. Hover the title for the list." },
+    { icon = "INV_Misc_PocketWatch_01", title = "Sturdier scan",
+      text = "It waits longer for the auction house. If nothing arrives, you can try again at once." },
 }
 
 do

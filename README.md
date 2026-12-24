@@ -13,7 +13,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **One bag window** that replaces the default bags. Resize it from the corner; items rearrange to fit.
 - **Smart sections**: every item gets a label from its vendor price, its auction price, its disenchant value, your level, your gear and the professions of your characters.
 - **Keep** is split into **Gear, Consumables, Materials and Other** (optional).
-- **Search** with a quick **X** to clear it, **sort**, collapsible sections, and special bags (soul bags and others) in their own sections.
+- **Search** with a quick **X** to clear it, **sort**, collapsible sections, and special bags (soul bags and others) in their own sections. Herb, mining and other gathering bags show what their contents are worth; hover the title for the list.
 - **Keyring** in its own section: your keys are always kept, and never count as bag space. The game's keyring button opens it.
 - **Free slots on the game's bag bar**: the backpack button shows for example **5/89**, orange when space is running out and red when your bags are full (optional).
 - **New items glow** until you hover them.
