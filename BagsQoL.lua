@@ -1347,6 +1347,7 @@ local MAX_TRIES = 3
 
 -- gives an entry its label, reason and value
 -- isQuest: the game marks it as a quest item; questID: the quest it starts (a letter, a head...)
+-- otherChar: "Name-Surname" of the character of yours whose item it is, or nil
 local function Judge(e, info, isQuest, questID, otherChar)
     e.info = info
     e.quest = (isQuest or questID) and true or nil
@@ -1361,22 +1362,28 @@ local function Judge(e, info, isQuest, questID, otherChar)
         pending[info.itemID] = true
         tries[info.itemID] = (tries[info.itemID] or 0) + 1
     end
-    local manual = db.manual[info.itemID]
+    -- (another character's items: the labels chosen on that character, not yours)
+    local theirs = otherChar and BagsQoLDB.inv and BagsQoLDB.inv[otherChar]
+    local labels = not otherChar and db.manual or theirs and theirs.manual or {}
+    local manual = labels[info.itemID]
     -- a favorite: always Keep, on every character
     e.fav = ns.IsFavorite(info.itemID) or nil
     -- (a label set by hand on this character before it was starred must not come back when the star goes)
-    if e.fav then db.manual[info.itemID], manual = nil, "K" end
+    if e.fav then
+        if not otherChar then db.manual[info.itemID] = nil end
+        manual = "K"
+    end
     if manual and ns.VERDICT[manual] then
         e.verdict, e.manual = manual, true
         e.reason = e.fav and "Favorite: always kept. Bags QoL never sells it, destroys it or puts it in the bank."
-            or "You chose this label yourself."
+            or otherChar and "You chose this label on that character." or "You chose this label yourself."
         local vendor = select(11, ns.GetInfo(info.hyperlink or info.itemID)) or 0
         local ah = not info.isBound and ns.AuctionPrice(info.itemID, info.hyperlink) -- (a soulbound one can't be auctioned)
         if ah and ns.VendorPrice and (ns.VendorPrice(info.itemID) or ah) < ah then ah = ns.VendorPrice(info.itemID) end -- (no more than vendors ask)
         e.value = (manual == "A" and ah and ah * (info.stackCount or 1)) or vendor * (info.stackCount or 1)
         if manual == "D" then
             -- worth in materials, like the automatic Disenchant label (0 when it can't be disenchanted)
-            local o = ns.SellOptions and ns.SellOptions(info.hyperlink, info.isBound)
+            local o = ns.SellOptions and ns.SellOptions(info.hyperlink, info.isBound, otherChar)
             e.value = o and o.de or 0
         end
     else
@@ -1568,7 +1575,7 @@ local function SaveBank()
 end
 
 -- picture entries (ghosts) from a saved copy { bags = { {id, size, name, family} }, slots = { ... } }
-local function FromSaved(list, saved, otherChar) -- otherChar: another character's bags
+local function FromSaved(list, saved, otherChar) -- otherChar: "Name-Surname", for another character's bags
     local byBag = {}
     for _, s in ipairs(saved.slots or {}) do
         byBag[s.bag] = byBag[s.bag] or {}
@@ -1604,7 +1611,7 @@ local function ScanBank()
     bankLive = false
     local saved = SavedBank()
     if not saved then return end
-    FromSaved(bankEntries, saved, (viewKey and not atBank) and true or nil)
+    FromSaved(bankEntries, saved, not atBank and viewKey or nil)
 end
 
 ---------------------------------------------------------------------------
@@ -1655,6 +1662,9 @@ local function SaveBagsCopy(force)
         end
     end
     me.bagsCopy = { t = time(), bags = bags, slots = slots }
+    -- how your other characters judge these items: your level and gear, and the labels you chose
+    ns.SaveWorn(me)
+    me.manual = db.manual
     me.money = GetMoney()
     me.reals = ns.Reals() or me.reals
 end
@@ -1665,7 +1675,7 @@ local altEntries = {}
 local function BuildAltEntries()
     wipe(altEntries)
     local c = viewKey and BagsQoLDB and BagsQoLDB.inv and BagsQoLDB.inv[viewKey]
-    if c and c.bagsCopy then FromSaved(altEntries, c.bagsCopy, true) end
+    if c and c.bagsCopy then FromSaved(altEntries, c.bagsCopy, viewKey) end
 end
 
 ---------------------------------------------------------------------------
@@ -4323,13 +4333,13 @@ local function AddVerdictLines(tooltip)
         end
     end
     -- (not on gear you can't wear anyway: equipping it isn't a risk)
-    if e.boe and e.verdict == "A" and not (type(e.reason) == "string" and e.reason:find("You can't use it.", 1, true)) then
+    if e.boe and e.verdict == "A" and not (type(e.reason) == "string" and e.reason:find("can't use it.", 1, true)) then
         tooltip:AddLine("Unbound: sell it before you equip it.", 0.4, 0.9, 1, true)
     end
     -- the vendor price of one, and of the stack (gear gets it in the comparison lines further down)
     local info = e.info
     local sell = info and select(11, ns.GetInfo(info.hyperlink or info.itemID))
-    local compared = info and not db.hideSellLines and ns.SellOptions and ns.SellOptions(info.hyperlink, info.isBound)
+    local compared = info and not db.hideSellLines and ns.SellOptions and ns.SellOptions(info.hyperlink, info.isBound, e.otherChar)
     if sell and sell > 0 and not compared then
         local n = info.stackCount or 1
         local txt = ns.Money(sell) .. " each"
@@ -4424,7 +4434,7 @@ end
 local function AddHintLine(tooltip)
     local owner = tooltip:GetOwner()
     local e = owner and owner.zEntry
-    if not e or not e.verdict or e.keyring or owner.zNoHint or not AnyShown() then return end
+    if not e or not e.verdict or e.keyring or e.otherChar or owner.zNoHint or not AnyShown() then return end
     if not e.ghost then tooltip:AddLine("Drag it onto a section to change its label.", 0.5, 0.5, 0.5) end
     tooltip:AddLine(e.fav and "Alt+click: no longer a favorite." or e.manual and "Alt+click: back to the automatic label."
         or "Alt+click: favorite (always kept, with a star).", 0.5, 0.5, 0.5)
@@ -4509,7 +4519,7 @@ function ns.DisenchantSummary(tooltip, list)
     local mats, order, total, items = {}, {}, 0, 0
     for _, e in ipairs(list or {}) do
         local info = e.info
-        local o = info and ns.SellOptions and ns.SellOptions(info.hyperlink, info.isBound)
+        local o = info and ns.SellOptions and ns.SellOptions(info.hyperlink, info.isBound, e.otherChar)
         if o and o.rows and o.de then -- (o.de only with Enchanting and prices for its materials)
             items = items + 1
             total = total + o.de
@@ -4600,7 +4610,7 @@ local function AddSellLines(tooltip)
     local _, link = tooltip:GetItem()
     local owner = tooltip:GetOwner()
     local e = owner and owner.zEntry
-    local o = ns.SellOptions(link, e and e.info and e.info.isBound)
+    local o = ns.SellOptions(link, e and e.info and e.info.isBound, e and e.otherChar)
     if not o then ns.AddMarketLines(tooltip, link, e) return end
     local M = ns.Money
     -- only the vendor would pay for it (soulbound, no disenchanting): the comparison would just repeat its price

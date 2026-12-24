@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Your other characters' bags and bank are now labelled for the character they belong to: its class, level, professions, gear and the labels you chose there. Before, they were judged as if they were yours. Log in once with each character so Bags QoL can save its level and gear.
+
 ## 1.11.0
 - Scan: the request waits until the auction house can take it, the wait for the first auctions is longer (60 seconds), and when nothing at all arrives the 15-minute countdown doesn't start, so you can try again at once.
 - Bags for gathered materials (herbs, ore, leather, enchanting, engineering, gems) show what their contents are worth next to the free slots, also what you keep for a profession. Hover the title for the list, dearest first.

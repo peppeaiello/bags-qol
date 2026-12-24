@@ -249,12 +249,18 @@ function ns.SaveMe(skills)
 end
 
 -- Your other characters on this server and faction, and their professions
-local function ReadAlts()
+-- (ofKey: the others as seen by that character of yours, you included)
+local function ReadAlts(ofKey)
     local out = {}
     local chars = BagsQoLDB and BagsQoLDB.chars
     local me, realm, faction = UnitName("player"), ns.Realm(), UnitFactionGroup("player")
     if type(chars) ~= "table" then return out end
-    local myKey, server = (me or "") .. "-" .. realm, ns.ServerId()
+    local myKey, server = ofKey or (me or "") .. "-" .. realm, ns.ServerId()
+    local of = ofKey and chars[ofKey]
+    if type(of) == "table" then
+        server, faction = of.server or server, of.faction or faction
+        if not of.server then realm = of.realm or realm end
+    end
     local function Here(c)
         if c.server then return c.server == server end
         -- (saved before 1.4.3, without its server)
@@ -284,6 +290,96 @@ end
 -- (bag opened, skill or gear changed) or every 30 seconds at most
 local CONTEXT_SECONDS = 30
 local contextAt
+local otherCtx = {} -- the same for your other characters, from what was saved: see OtherContext
+
+-- What you wear: item level and armor type by slot, whether you fight with two weapons, and false while the
+-- game is still loading an item (its level would read 0)
+local function ReadWorn(class, level)
+    local eq, sub, loaded = {}, {}, true
+    for loc, slots in pairs(SLOTS) do
+        eq[loc] = EquippedLevel(slots)
+        local link = GetInventoryItemLink("player", slots[1])
+        sub[loc] = link and select(13, GetInfo(link)) or nil
+        for _, slot in ipairs(slots) do
+            local l = GetInventoryItemLink("player", slot)
+            if l and not GetInfo(l) then loaded = false end
+        end
+    end
+    -- one-handers: only dual-wielders compare with the lower of both hands; the others with the main hand
+    local dual = class == "WARRIOR" or class == "ROGUE" or (class == "HUNTER" and level >= 20)
+    if not dual then eq.INVTYPE_WEAPON = EquippedLevel({ 16 }) end
+    -- (an off-hand weapon is usable once Dual Wield is learned: warriors and hunters at 20, rogues at 10)
+    if IsPlayerSpell then dual = IsPlayerSpell(674) end
+    -- with a two-hander, one-handers and off-hands compete with it, not with the empty off-hand
+    local mh = GetInventoryItemLink("player", 16)
+    if mh and select(9, GetInfo(mh)) == "INVTYPE_2HWEAPON" then
+        local l = eq.INVTYPE_2HWEAPON or 0
+        for _, k in ipairs({ "INVTYPE_WEAPON", "INVTYPE_WEAPONMAINHAND", "INVTYPE_WEAPONOFFHAND", "INVTYPE_SHIELD", "INVTYPE_HOLDABLE" }) do
+            eq[k] = math.max(eq[k] or 0, l)
+        end
+    end
+    return eq, sub, dual, loaded
+end
+
+-- Your level and what you wear, saved with your bags (me: BagsQoLDB.inv["Name-Surname"]), so your other characters
+-- judge your items as yours. Not saved while the game is loading them, or when it says you wear nothing at all.
+function ns.SaveWorn(me)
+    local level, class = UnitLevel("player"), select(2, UnitClass("player"))
+    if not level or level < 1 then return end
+    local eq, sub, dual, loaded = ReadWorn(class, level)
+    local any = false
+    for _, l in pairs(eq) do if l > 0 then any = true end end
+    if not loaded or not (any or not me.worn) then return end
+    me.level, me.worn = level, { eq = eq, sub = sub, dual = dual and true or false }
+end
+
+-- Another character of yours ("Name-Surname") in the place of you: class, level, professions and gear as they were
+-- when you last played it. No level (not played since Bags QoL saves it): its gear is kept, see ns.Evaluate.
+local function OtherContext(key)
+    local c = otherCtx[key]
+    if not c then
+        local inv = BagsQoLDB and BagsQoLDB.inv and BagsQoLDB.inv[key]
+        local char = BagsQoLDB and BagsQoLDB.chars and BagsQoLDB.chars[key]
+        inv, char = type(inv) == "table" and inv or {}, type(char) == "table" and char or {}
+        local worn = type(inv.worn) == "table" and inv.worn or {}
+        local name, realm = inv.name or char.name or key:match("^([^-]+)") or key, inv.realm or char.realm
+        if name == UnitName("player") and realm then name = name .. " " .. realm end -- (its surname)
+        c = { name = name, class = inv.class or char.class, level = inv.worn and inv.level or nil,
+            skills = type(char.profs) == "table" and char.profs or {}, alts = ReadAlts(key),
+            equipped = worn.eq or {}, equippedSub = worn.sub or {}, dual = worn.dual }
+        otherCtx[key] = c
+    end
+    c.book, c.prices = ctx.book, ctx.prices -- (one price book for all)
+    return c
+end
+
+-- Runs one of the functions below as if you were that character of yours (at most 5 results)
+local function As(key, fn, ...)
+    local mine = ctx
+    ctx = OtherContext(key)
+    local ok, a, b, c, d, e = pcall(fn, ...)
+    ctx = mine
+    if not ok then error(a, 0) end
+    return a, b, c, d, e
+end
+
+-- Our reasons talk to you: about another character's items they name it
+local ABOUT = {
+    { "Used by your ", "Used by %s's " }, { "Tool for your ", "Tool for %s's " }, { "Recipe for your ", "Recipe for %s's " },
+    { "Reagent for your class", "Reagent for %s's class" }, { "you have ", "has " },
+    { "than what you wear", "than what %s wears" }, { "You can wear it", "%s can wear it" },
+    { "You can't use it", "%s can't use it" }, { "Too low for you", "Too low for %s" },
+    { "For your weapon: you can still use it.", "For its weapon: %s can still use it." },
+    { "Consumable you can still use.", "Consumable %s can still use." }, { "Your class doesn't use it", "%s's class doesn't use it" },
+}
+local function About(why, name)
+    if type(why) ~= "string" then return why end
+    for _, p in ipairs(ABOUT) do
+        local a, b = why:find(p[1], 1, true)
+        if a then why = why:sub(1, a - 1) .. p[2]:gsub("%%s", function() return name end) .. why:sub(b + 1) end
+    end
+    return why
+end
 
 function ns.ForgetContext()
     contextAt = nil
@@ -293,6 +389,7 @@ function ns.BeginScan(force)
     ctx.level = UnitLevel("player")
     if not force and contextAt and GetTime() - contextAt < CONTEXT_SECONDS then return end
     contextAt = GetTime()
+    otherCtx = {}
     for id, known in pairs(knownRecipe) do if not known then knownRecipe[id] = nil end end
     for id, no in pairs(noDisenchant) do if not no then noDisenchant[id] = nil end end
     ctx.skills = ReadSkills()
@@ -304,25 +401,7 @@ function ns.BeginScan(force)
     if not faction or not ns.HasPrices() then contextAt = nil end
     ctx.alts = ReadAlts()
     ctx.class = select(2, UnitClass("player"))
-    ctx.equipped, ctx.equippedSub = {}, {}
-    for loc, slots in pairs(SLOTS) do
-        ctx.equipped[loc] = EquippedLevel(slots)
-        local link = GetInventoryItemLink("player", slots[1])
-        ctx.equippedSub[loc] = link and select(13, GetInfo(link)) or nil
-    end
-    -- one-handers: only dual-wielders compare with the lower of both hands; the others with the main hand
-    local dual = ctx.class == "WARRIOR" or ctx.class == "ROGUE" or (ctx.class == "HUNTER" and ctx.level >= 20)
-    -- (an off-hand weapon is usable once Dual Wield is learned: warriors and hunters at 20, rogues at 10)
-    if IsPlayerSpell then ctx.dual = IsPlayerSpell(674) else ctx.dual = dual end
-    if not dual then ctx.equipped.INVTYPE_WEAPON = EquippedLevel({ 16 }) end
-    -- with a two-hander, one-handers and off-hands compete with it, not with the empty off-hand
-    local mh = GetInventoryItemLink("player", 16)
-    if mh and select(9, GetInfo(mh)) == "INVTYPE_2HWEAPON" then
-        local l = ctx.equipped.INVTYPE_2HWEAPON or 0
-        for _, k in ipairs({ "INVTYPE_WEAPON", "INVTYPE_WEAPONMAINHAND", "INVTYPE_WEAPONOFFHAND", "INVTYPE_SHIELD", "INVTYPE_HOLDABLE" }) do
-            ctx.equipped[k] = math.max(ctx.equipped[k] or 0, l)
-        end
-    end
+    ctx.equipped, ctx.equippedSub, ctx.dual = ReadWorn(ctx.class, ctx.level)
 end
 
 -- true once Bags QoL has scanned the auction house on this server and faction
@@ -680,9 +759,11 @@ end
 -- For the tooltip: vendor, auction and disenchant side by side, for green and blue gear.
 -- Returns nil for anything else. { vendor, ah, ahNet, de, deNet, best, rows = { {id, count, chance, price} },
 -- bound, check = the entry of the few like it that cost more: look at the auction house first }
+-- otherChar: "Name-Surname" of the character of yours whose item it is, or nil
 ---------------------------------------------------------------------------
-function ns.SellOptions(link, bound)
+function ns.SellOptions(link, bound, otherChar)
     if not link then return nil end
+    if otherChar then return As(otherChar, ns.SellOptions, link, bound) end
     local name, _, quality, itemLevel, _, _, _, _, equipLoc, _, sellPrice, classID, _, bindType = GetInfo(link)
     if not name or not (classID == 2 or classID == 4) or not (quality == 2 or quality == 3) or not itemLevel then
         return nil
@@ -714,6 +795,7 @@ end
 ---------------------------------------------------------------------------
 -- The verdict of one bag slot
 -- info: C_Container item info; quest: true when the game marks it as a quest item
+-- otherChar: "Name-Surname" of the character of yours whose item it is, or nil: judged for that character
 -- Returns label, reason, value, loading, unsure (unsure: no auction price known, so it is never sold by itself)
 ---------------------------------------------------------------------------
 -- Gear with versions, of which only one or two like this one are listed, for clearly more than its label would give:
@@ -738,7 +820,7 @@ local function Unsure(v, why, value, itemID, bound, bindType)
     return v, why, value
 end
 
-function ns.Evaluate(info, isQuest, startsQuest, otherChar)
+local function Evaluate(info, isQuest, startsQuest, otherChar)
     local itemID, link, count = info.itemID, info.hyperlink, info.stackCount or 1
     local name, _, quality, itemLevel, minLevel, _, _, _, equipLoc, _, sellPrice, classID, subclassID, bindType = GetInfo(link or itemID)
     if not name then return "K", "Loading item data...", 0, true end
@@ -784,8 +866,8 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
 
     -- what your spells use up, and the tools of your professions
     local reagent = REAGENT[itemID]
-    if reagent and (otherChar or reagent[ctx.class]) then
-        return "K", otherChar and "Reagent for spells: kept." or "Reagent for your class: kept.", 0
+    if reagent and (reagent[ctx.class] or not ctx.class) then
+        return "K", ctx.class and "Reagent for your class: kept." or "Reagent for spells: kept.", 0
     end
     if TOOLS[itemID] then
         local who, prof = ProfessionUser(TOOLS[itemID])
@@ -820,12 +902,16 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
         local usable = slots and allowed and allowed[subclassID]
         local later40
         -- mail and plate only from level 40; an off-hand weapon only for who fights with two
-        local gate40 = classID == 4 and (ctx.level or 0) < 40 and ((subclassID == 3 and (ctx.class == "HUNTER" or ctx.class == "SHAMAN"))
+        local gate40 = classID == 4 and ctx.level and ctx.level < 40 and ((subclassID == 3 and (ctx.class == "HUNTER" or ctx.class == "SHAMAN"))
             or (subclassID == 4 and (ctx.class == "WARRIOR" or ctx.class == "PALADIN")))
         if usable and (gate40
-            or (equipLoc == "INVTYPE_WEAPONOFFHAND" and not ctx.dual)) then
+            or (equipLoc == "INVTYPE_WEAPONOFFHAND" and ctx.level and not ctx.dual)) then
             later40 = gate40
             usable = nil
+        end
+        -- (another character whose level and gear aren't saved yet: don't guess what is an upgrade)
+        if usable and not ctx.level then
+            return "K", "Kept: log in once with " .. ctx.name .. ", its level and gear aren't saved yet.", 0
         end
         -- armor: not lighter than what you wear there (a plate wearer doesn't upgrade to cloth)
         local wornSub = classID == 4 and ctx.equippedSub and ctx.equippedSub[equipLoc]
@@ -853,7 +939,7 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
     -- Weapon stones and oils: kept for the classes that use them, while they are not too low
     local buff = WEAPON_BUFF[itemID]
     if buff then
-        local low = not LAST_BUFF[itemID] and (minLevel or 0) > 0 and minLevel < ctx.level - 20
+        local low = not LAST_BUFF[itemID] and (minLevel or 0) > 0 and ctx.level and minLevel < ctx.level - 20
         if buff[ctx.class] and not low then
             return "K", "For your weapon: you can still use it.", 0
         end
@@ -875,7 +961,7 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
             local gap = subclassID == 5 and 10 or 20
             local good = STILL_GOOD[itemID] and STILL_GOOD[itemID][ctx.class]
                 or (subclassID == 5 and (minLevel or 0) >= LAST_FOOD)
-            if not good and (minLevel or 0) > 0 and minLevel < ctx.level - gap then
+            if not good and (minLevel or 0) > 0 and ctx.level and minLevel < ctx.level - gap then
                 -- too low to be useful to you: it goes, but to whoever pays more (auction house or vendor)
                 local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
                 return v, ("Too low for you (level %d). "):format(minLevel) .. why, value
@@ -924,7 +1010,7 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
         local prof = taught and ns.PROF_NAME[tonumber(taught:match("^(%d+)"))] or RECIPE_PROFESSION[subclassID]
         if prof then
             local who = ProfessionUser({ prof })
-            local known = who == "you" and KnowsRecipe(itemID)
+            local known = who == "you" and not otherChar and KnowsRecipe(itemID) -- (the game tells only for you)
             if known then who = not bound and ProfessionUser({ prof }, true) or nil end
             -- the skill it needs, against the skill of who can learn it: too far off, it goes by its price
             local rank = taught and tonumber(taught:match(",(%d+)"))
@@ -981,19 +1067,25 @@ function ns.Evaluate(info, isQuest, startsQuest, otherChar)
     end
 
     -- Spell reagents of other classes (a Light Feather in a hunter's bags): by price
-    if reagent and not otherChar then
+    if reagent then
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
         return v, "A reagent for other classes. " .. why, value
     end
 
     -- Ammo and quivers: by price when your class doesn't shoot
-    if (classID == 6 or classID == 11) and not otherChar and not AMMO_CLASSES[ctx.class] then
+    if (classID == 6 or classID == 11) and ctx.class and not AMMO_CLASSES[ctx.class] then
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
         return v, "Your class doesn't use it. " .. why, value
     end
 
     -- Bags, ammo, reagents, keys: keep
     return "K", "Kept by default.", 0
+end
+
+function ns.Evaluate(info, isQuest, startsQuest, otherChar)
+    if not otherChar then return Evaluate(info, isQuest, startsQuest) end
+    local v, why, value, loading, unsure = As(otherChar, Evaluate, info, isQuest, startsQuest, otherChar)
+    return v, About(why, OtherContext(otherChar).name), value, loading, unsure
 end
 
 ---------------------------------------------------------------------------
