@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Shorter item tooltips: only the main lines (label, prices, whether it sells, the best choice, quests, the total of all your characters). Hold Alt for everything else. It can be turned off in the options ("Short tooltips").
+
 ## 1.12.0
 - Mail panel: on the Send Mail page, a panel lists what you carry that your other characters can use. Prepare writes the name and attaches the items (12 in one mail); you check it and press Send. It can be turned off in the options.
 - Your other characters' bags and bank are now labelled for the character they belong to: its class, level, professions, gear and the labels you chose there. Before, they were judged as if they were yours. Log in once with each character so Bags QoL can save its level and gear.

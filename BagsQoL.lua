@@ -721,6 +721,8 @@ local OPTION_LIST = {
     { head = "Icons and tooltips" },
     { key = "hideOverlays", invert = true, label = "Item level, upgrade arrow and BoE",
       tip = "On weapons and armor: the item level (bottom left), BoE when it binds on equip and isn't bound yet, and a green arrow when its item level is higher than what you wear there." },
+    { key = "longTips", invert = true, label = "Short tooltips",
+      tip = "Item tooltips show only the main lines. Hold Alt for the details: how many are sold, averages and trends, disenchant materials, and each character's count." },
     { key = "hideSellLines", invert = true, label = "Vendor, auction and disenchant",
       tip = "On green and blue gear: what disenchanting gives, the vendor, auction and disenchant value, and which pays most." },
     { key = "hideCounts", invert = true, label = "Item counts of all your characters",
@@ -4268,7 +4270,7 @@ local function BeginSection(tooltip)
         tooltip.zBQDivider = d
         -- gone with the tooltip's lines
         tooltip:HookScript("OnTooltipCleared", function(self)
-            self.zBQOpen = nil
+            self.zBQOpen, self.zBQAlt, self.zBQLines, self.zBQCount = nil, nil, nil, nil
             self.zBQDivider:Hide()
         end)
     end
@@ -4283,6 +4285,14 @@ local function BeginSection(tooltip)
     d:SetPoint("RIGHT", tooltip, "RIGHT", -10, 0)
     d:SetFrameLevel(tooltip:GetFrameLevel() + 1)
     d:Show()
+end
+
+-- Short tooltips: the details show while you hold Alt. Asked right before a detail is added; false: leave it out (a line
+-- at the end then says there is more). A clicked chat link stays open by itself, so it always shows everything.
+function ns.FullTip(tooltip)
+    if tooltip ~= GameTooltip or not db or db.longTips then return true end
+    tooltip.zBQAlt = true
+    return IsAltKeyDown() and true or false
 end
 
 -- our label and its reason
@@ -4357,7 +4367,8 @@ local function AddVerdictLines(tooltip)
     local price, version, few, gone
     if book then price, version, few, gone = ns.PriceOf(id, e.info.hyperlink, book) end
     -- the auction price found by your scans (each, and for the whole stack), on every label, Keep included
-    if price and tonumber(price.p) and price.p > 0 then
+    -- (gear has it in the comparison further down)
+    if price and tonumber(price.p) and price.p > 0 and (not compared or ns.FullTip(tooltip)) then
         local n = e.info.stackCount or 1
         local txt = ns.Money(price.p) .. " each"
         if n > 1 then txt = txt .. "  (" .. ns.Money(price.p * n) .. ")" end
@@ -4365,7 +4376,7 @@ local function AddVerdictLines(tooltip)
         local what = (version == "few" or version == "old") and "Auction price, all versions" or "Auction price"
         tooltip:AddDoubleLine(what .. when, txt, 0.6, 0.8, 1, 1, 1, 1)
     end
-    if few then
+    if few and (not compared or ns.FullTip(tooltip)) then
         tooltip:AddDoubleLine(gone and "Like this one" or ("Like this one: %d listed"):format(few.n),
             (gone and "last seen from " or "from ") .. ns.Money(few.p), 0.6, 0.8, 1, 1, 1, 1)
     end
@@ -4374,17 +4385,17 @@ local function AddVerdictLines(tooltip)
             -- (u: the last scan couldn't tell the versions apart)
             local all = book.items[id]
             if not (version == "own" and all.u and (all.t or 0) >= book.at) then tooltip:AddLine("Not listed at the last scan.", 0.6, 0.8, 1) end
-        else
+        elseif ns.FullTip(tooltip) then
             tooltip:AddDoubleLine("Listed at the last scan", BreakUpLargeNumbers and BreakUpLargeNumbers(price.n) or price.n, 0.6, 0.8, 1, 1, 1, 1)
         end
     end
     local sold = id and ns.SoldOrExpired and ns.SoldOrExpired(id)
-    if sold then
+    if sold and ns.FullTip(tooltip) then
         local span = sold.days >= 1 and ("%d days"):format(math.floor(sold.days + 0.5))
             or ("%d hours"):format(math.max(1, math.floor(sold.days * 24 + 0.5)))
         tooltip:AddDoubleLine(version and "Sold or expired, all versions" or "Sold or expired (estimate)", ("~%s in %s of your scans"):format(
             BreakUpLargeNumbers and BreakUpLargeNumbers(sold.gone) or sold.gone, span), 0.6, 0.8, 1, 1, 1, 1)
-    elseif price and ns.SalesPending and ns.SalesPending(id) then
+    elseif not sold and price and ns.SalesPending and ns.SalesPending(id) and ns.FullTip(tooltip) then
         tooltip:AddLine("Sold or expired: scan again later to compare.", 0.5, 0.5, 0.5)
     end
     -- does it really sell? (the dot on the icon)
@@ -4392,8 +4403,12 @@ local function AddVerdictLines(tooltip)
     if liq then
         local lc = LIQ_COLOR[liq.level]
         local per = liq.perDay >= 10 and ("%d"):format(math.floor(liq.perDay + 0.5)) or ("%.1f"):format(liq.perDay)
-        tooltip:AddDoubleLine("Sells: " .. LIQ_TEXT[liq.level], (version and "all versions: ~%s gone a day, %d listed" or "~%s gone a day, %d listed"):format(per, liq.listed),
-            lc[1], lc[2], lc[3], 1, 1, 1)
+        if ns.FullTip(tooltip) then
+            tooltip:AddDoubleLine("Sells: " .. LIQ_TEXT[liq.level], (version and "all versions: ~%s gone a day, %d listed" or "~%s gone a day, %d listed"):format(per, liq.listed),
+                lc[1], lc[2], lc[3], 1, 1, 1)
+        elseif not compared or e.verdict == "A" then -- (gear you'd disenchant or sell to a vendor: only with Alt)
+            tooltip:AddLine("Sells: " .. LIQ_TEXT[liq.level], lc[1], lc[2], lc[3])
+        end
     end
     -- how the price moved between your scans (8, 12 and 24 hours); for gear with versions it would mix them all
     local average = id and not version and ns.AveragePrice and ns.AveragePrice(id)
@@ -4407,7 +4422,9 @@ local function AddVerdictLines(tooltip)
                 txt = txt .. ("  (now %d%% %s)"):format(near, pct > 0 and "higher" or "lower")
             end
         end
-        tooltip:AddDoubleLine(("Average price, %d days"):format(average.days), txt, 0.6, 0.8, 1, 1, 1, 1)
+        if ns.FullTip(tooltip) then
+            tooltip:AddDoubleLine(("Average price, %d days"):format(average.days), txt, 0.6, 0.8, 1, 1, 1, 1)
+        end
         -- (advice only for what you'd auction)
         if pct and e.verdict == "A" and not e.info.isBound then
             if pct >= ns.GOOD_PCT then tooltip:AddLine("Good time to sell.", 0.25, 1, 0.25)
@@ -4415,7 +4432,7 @@ local function AddVerdictLines(tooltip)
         end
     end
     local trend = id and not version and ns.PriceTrend and ns.PriceTrend(id)
-    if trend then
+    if trend and ns.FullTip(tooltip) then
         local parts = {}
         for _, wnd in ipairs(trend.windows) do
             local pct = wnd.pct
@@ -4440,6 +4457,7 @@ local function AddHintLine(tooltip)
     local owner = tooltip:GetOwner()
     local e = owner and owner.zEntry
     if not e or not e.verdict or e.keyring or e.otherChar or owner.zNoHint or not AnyShown() then return end
+    if not ns.FullTip(tooltip) then return end
     if not e.ghost then tooltip:AddLine("Drag it onto a section to change its label.", 0.5, 0.5, 0.5) end
     tooltip:AddLine(e.fav and "Alt+click: no longer a favorite." or e.manual and "Alt+click: back to the automatic label."
         or "Alt+click: favorite (always kept, with a star).", 0.5, 0.5, 0.5)
@@ -4494,8 +4512,10 @@ local function AddOwnedLines(tooltip, data)
         if a.me ~= b.me then return a.me end
         return a.n > b.n
     end)
+    -- (short: the total is enough; your own count alone stays when some are in the bank, or when it's all we have to say)
+    local short = (#rows > 1 or (rows[1].me and rows[1].detail == "bags" and tooltip.zBQOpen)) and not ns.FullTip(tooltip)
     BeginSection(tooltip)
-    for _, r in ipairs(rows) do
+    for _, r in ipairs(short and {} or rows) do
         local cc = r.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[r.class]
         local cr, cg, cb = cc and cc.r or 0.8, cc and cc.g or 0.8, cc and cc.b or 0.8
         tooltip:AddDoubleLine(("%s: %d"):format(r.name, r.n), r.detail, cr, cg, cb, 0.7, 0.7, 0.7)
@@ -4623,7 +4643,7 @@ local function AddSellLines(tooltip)
     if vendorOnly and not o.rows then return end -- (nothing to add: no empty title)
     BeginSection(tooltip)
     -- disenchant materials
-    if o.rows then
+    if o.rows and (vendorOnly or ns.FullTip(tooltip)) then
         tooltip:AddLine("Disenchant gives", 0.70, 0.45, 1)
         for _, r in ipairs(o.rows) do
             local count = r.count == math.floor(r.count) and tostring(r.count) or ("~" .. r.count)
@@ -4662,6 +4682,36 @@ local function AddSellLines(tooltip)
     tooltip:Show()
 end
 
+-- short tooltips: the last line, when something was left out
+function ns.AddMoreLine(tooltip)
+    if tooltip.zBQAlt and not IsAltKeyDown() then
+        tooltip:AddLine("Hold Alt for more", 0.5, 0.5, 0.5)
+        tooltip:Show()
+    end
+    tooltip.zBQCount = true -- (its lines are counted when the game shows it, after every addon's turn)
+end
+
+-- Alt pressed or released: the open tooltip is written again. On our own buttons by the button itself; elsewhere by the
+-- game, and only when nobody added lines after it was shown (those would be lost: hover the item again instead).
+do
+    hooksecurefunc(GameTooltip, "Show", function(self)
+        if self.zBQCount then self.zBQCount, self.zBQLines = nil, self:NumLines() end
+    end)
+    local keys = CreateFrame("Frame")
+    keys:RegisterEvent("MODIFIER_STATE_CHANGED")
+    keys:SetScript("OnEvent", function(_, _, key)
+        local tip = GameTooltip
+        if (key ~= "LALT" and key ~= "RALT") or not tip.zBQAlt or not tip:IsShown() then return end
+        local owner = tip:GetOwner()
+        local enter = owner and (owner.zEntry or owner.zBag) and owner.GetScript and owner:GetScript("OnEnter")
+        if enter then
+            enter(owner)
+        elseif tip.RebuildFromTooltipInfo and tip.zBQLines == tip:NumLines() then
+            tip:RebuildFromTooltipInfo()
+        end
+    end)
+end
+
 -- A mistake in our lines must never break the game's tooltips (and every other addon's lines):
 -- each part runs on its own, and an error is reported once, not on every hover.
 local reported = {}
@@ -4680,7 +4730,10 @@ if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataTy
             Safe("sell", AddSellLines, tooltip)
             Safe("counts", AddOwnedLines, tooltip, data)
         end
-        if tooltip == GameTooltip then Safe("hint", AddHintLine, tooltip) end
+        if tooltip == GameTooltip then
+            Safe("hint", AddHintLine, tooltip)
+            Safe("more", ns.AddMoreLine, tooltip)
+        end
     end)
 else
     GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
@@ -4688,6 +4741,7 @@ else
         Safe("sell", AddSellLines, tooltip)
         Safe("counts", AddOwnedLines, tooltip)
         Safe("hint", AddHintLine, tooltip)
+        Safe("more", ns.AddMoreLine, tooltip)
     end)
     if ItemRefTooltip then
         ItemRefTooltip:HookScript("OnTooltipSetItem", function(tooltip)

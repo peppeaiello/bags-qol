@@ -38,7 +38,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **Auction price** in every item tooltip, each and for the whole stack, and how long ago your scans found it. Materials and other items show it also outside your bags: in the auction house, in chat links and in other windows. Gear "of the Eagle", "of the Champion" and so on has **a price for each version**.
 - **Vendor vs auction vs disenchant** in the tooltip of green and blue gear: what disenchanting gives, what each option pays, and which one **pays most**.
 - **Vendor price of one and of the whole stack**, and a clear note on soulbound items that can't go on the auction house.
-- All Bags QoL lines sit together in the item tooltip, under a gold **Bags QoL** title.
+- All Bags QoL lines sit together in the item tooltip, under a gold **Bags QoL** title. The tooltip is short: **hold Alt** for every detail (optional).
 - **Price trend**: how the price moved in the last 8, 12 and 24 hours, and how many are listed.
 - **Sold or expired**: an estimate of how well an item sells, from one scan to the next.
 - **Does it really sell?** Items in the Auction section get a dot from your scans: **green** sells fast, **yellow** slowly, **red** hardly ever.
