@@ -1921,7 +1921,14 @@ local function LayoutWindow(w)
                         if sub then
                             local top = y
                             local subText = ("%d item%s"):format(#sub, #sub == 1 and "" or "s")
-                            if not Header(v.label .. "  ·  " .. g.label, g.color, subText, "K_" .. g.key) then Grid(sub) end
+                            -- materials: what they are worth, and hovering the title lists them
+                            local worth = g.key == "mats" and ns.GoodsWorth(sub) or 0
+                            if worth > 0 then subText = subText .. "  ·  " .. ns.Money(worth) end
+                            local closed = Header(v.label .. "  ·  " .. g.label, g.color, subText, "K_" .. g.key)
+                            if worth > 0 then
+                                w.headers[usedHeaders].tipFn = function(tt) ns.GoodsSummary(tt, sub, g.color) end
+                            end
+                            if not closed then Grid(sub) end
                             -- (dropping an item on Favorites stars it)
                             zones[#zones + 1] = { label = g.key == "fav" and "F" or k, top = top, bottom = y,
                                 header = w.headers[usedHeaders] }
@@ -4578,10 +4585,15 @@ function ns.DisenchantSummary(tooltip, list)
 end
 
 -- The title of a bag for gathered materials (Herb Pouch, Mining Sack...): each item, how many and what they sell for
-function ns.GoodsSummary(tooltip, list)
+-- (keepColor: for the materials in Keep, in their color, instead of a gathering bag)
+function ns.GoodsSummary(tooltip, list, keepColor)
     local MAX = 15
     local total, rows = ns.GoodsWorth(list)
-    tooltip:SetText("What is in this bag would sell for", 0.30, 0.75, 0.70)
+    if keepColor then
+        tooltip:SetText("These materials would sell for", keepColor[1], keepColor[2], keepColor[3])
+    else
+        tooltip:SetText("What is in this bag would sell for", 0.30, 0.75, 0.70)
+    end
     for i = 1, math.min(#rows, MAX) do
         local r = rows[i]
         local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(r.id)
@@ -4591,7 +4603,8 @@ function ns.GoodsSummary(tooltip, list)
     end
     if #rows > MAX then tooltip:AddLine(("  and %d more"):format(#rows - MAX), 0.6, 0.6, 0.6) end
     tooltip:AddDoubleLine("Total", ns.Money(total), 1, 0.82, 0, 1, 1, 1)
-    tooltip:AddLine("The best of auction house and vendor, also for what you keep for a profession.", 0.5, 0.5, 0.5, true)
+    tooltip:AddLine(keepColor and "The best of auction house and vendor. You keep them for your professions: this is only what they are worth."
+        or "The best of auction house and vendor, also for what you keep for a profession.", 0.5, 0.5, 0.5, true)
 end
 
 -- Outside our bags (the auction house, chat links, other windows), for what isn't gear we compare:

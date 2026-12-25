@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Keep · Materials shows what your materials are worth, in the bags, the bank and your other characters' bags. Hover the title for the list.
+
 ## 1.13.0
 - Shorter item tooltips: only the main lines (label, prices, whether it sells, the best choice, quests, the total of all your characters). Hold Alt for everything else. It can be turned off in the options ("Short tooltips").
 
