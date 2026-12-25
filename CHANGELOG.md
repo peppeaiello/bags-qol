@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.13.0
 - Shorter item tooltips: only the main lines (label, prices, whether it sells, the best choice, quests, the total of all your characters). Hold Alt for everything else. It can be turned off in the options ("Short tooltips").
 
 ## 1.12.0

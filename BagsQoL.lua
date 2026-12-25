@@ -3833,11 +3833,9 @@ end
 -- A release with only fixes leaves the list as it is, and nothing opens.
 ---------------------------------------------------------------------------
 ns.NEWS = {
-    version = "1.12.0",
-    { icon = "INV_Letter_15", title = "Mail panel",
-      text = "On the Send Mail page: what your other characters can use. Prepare fills in the mail, you press Send." },
-    { icon = "INV_Misc_Bag_08", title = "Your other characters' bags",
-      text = "Their items are now labelled for them, not for you. Log in once with each character." },
+    version = "1.13.0",
+    { icon = "INV_Misc_Note_01", title = "Shorter item tooltips",
+      text = "Only the main lines. Hold Alt for every detail, or turn off Short tooltips in Options." },
 }
 
 do
