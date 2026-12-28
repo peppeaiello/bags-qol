@@ -288,15 +288,35 @@ local function ReadAlts(ofKey)
     return out
 end
 
-local function EquippedLevel(slots)
-    local lowest
+-- How strong gear is, as the item level a green would need to match it: at the same item level a blue has more stats
+-- than a green, and an epic more than a blue (a green's stats grow with (level - 4) / 2, a blue's with
+-- (level - 1.84) / 1.6, an epic's with (level - 1.3) / 1.3). Weapons are mostly damage, where quality counts less.
+local function Strength(quality, itemLevel, classID)
+    quality, itemLevel = quality or 1, itemLevel or 0
+    if itemLevel <= 0 then return 0 end
+    if quality < 2 then return itemLevel * 0.85 end
+    if quality == 2 then return itemLevel end
+    if classID == 2 then return itemLevel + 6 * (math.min(quality, 4) - 2) end
+    if quality == 3 then return (itemLevel - 1.84) * 1.25 + 4 end
+    return (itemLevel - 1.3) * 2 / 1.3 + 4
+end
+
+-- the lowest item level in these slots, and the lowest strength: nil when one of them holds the other kind of item
+-- (a shield where a weapon could go), as the two can't be compared. weapon: is the place for a weapon.
+local function EquippedLevel(slots, weapon)
+    local lowest, weakest, mixed
     for _, slot in ipairs(slots) do
         local link = GetInventoryItemLink("player", slot)
-        local lvl = 0
-        if link then lvl = select(4, GetInfo(link)) or 0 end
+        local lvl, pow = 0, 0
+        if link then
+            local _, _, quality, itemLevel, _, _, _, _, _, _, _, classID = GetInfo(link)
+            lvl, pow = itemLevel or 0, Strength(quality, itemLevel, classID)
+            if (classID == 2) ~= weapon then mixed = true end
+        end
         if not lowest or lvl < lowest then lowest = lvl end
+        if not weakest or pow < weakest then weakest = pow end
     end
-    return lowest or 0
+    return lowest or 0, not mixed and (weakest or 0) or nil
 end
 
 -- Prices, professions, alts and worn gear change rarely: read them again only when asked
@@ -305,12 +325,12 @@ local CONTEXT_SECONDS = 30
 local contextAt
 local otherCtx = {} -- the same for your other characters, from what was saved: see OtherContext
 
--- What you wear: item level and armor type by slot, whether you fight with two weapons, and false while the
--- game is still loading an item (its level would read 0)
+-- What you wear: item level and armor type by slot, whether you fight with two weapons, false while the game is
+-- still loading an item (its level would read 0), and the strength by slot
 local function ReadWorn(class, level)
-    local eq, sub, loaded = {}, {}, true
+    local eq, sub, loaded, pow = {}, {}, true, {}
     for loc, slots in pairs(SLOTS) do
-        eq[loc] = EquippedLevel(slots)
+        eq[loc], pow[loc] = EquippedLevel(slots, (loc:find("WEAPON") or loc:find("RANGED") or loc:find("THROWN")) and true or false)
         local link = GetInventoryItemLink("player", slots[1])
         sub[loc] = link and select(13, GetInfo(link)) or nil
         for _, slot in ipairs(slots) do
@@ -320,18 +340,20 @@ local function ReadWorn(class, level)
     end
     -- one-handers: only dual-wielders compare with the lower of both hands; the others with the main hand
     local dual = class == "WARRIOR" or class == "ROGUE" or (class == "HUNTER" and level >= 20)
-    if not dual then eq.INVTYPE_WEAPON = EquippedLevel({ 16 }) end
+    if not dual then eq.INVTYPE_WEAPON, pow.INVTYPE_WEAPON = EquippedLevel({ 16 }, true) end
     -- (an off-hand weapon is usable once Dual Wield is learned: warriors and hunters at 20, rogues at 10)
     if IsPlayerSpell then dual = IsPlayerSpell(674) end
     -- with a two-hander, one-handers and off-hands compete with it, not with the empty off-hand
     local mh = GetInventoryItemLink("player", 16)
     if mh and select(9, GetInfo(mh)) == "INVTYPE_2HWEAPON" then
-        local l = eq.INVTYPE_2HWEAPON or 0
+        local l, p = eq.INVTYPE_2HWEAPON or 0, pow.INVTYPE_2HWEAPON or 0
         for _, k in ipairs({ "INVTYPE_WEAPON", "INVTYPE_WEAPONMAINHAND", "INVTYPE_WEAPONOFFHAND", "INVTYPE_SHIELD", "INVTYPE_HOLDABLE" }) do
             eq[k] = math.max(eq[k] or 0, l)
+            -- (a shield or something held in the off-hand isn't compared with it by quality)
+            pow[k] = k:find("WEAPON") and math.max(pow[k] or 0, p) or nil
         end
     end
-    return eq, sub, dual, loaded
+    return eq, sub, dual, loaded, pow
 end
 
 -- Your level and what you wear, saved with your bags (me: BagsQoLDB.inv["Name-Surname"]), so your other characters
@@ -339,11 +361,11 @@ end
 function ns.SaveWorn(me)
     local level, class = UnitLevel("player"), select(2, UnitClass("player"))
     if not level or level < 1 then return end
-    local eq, sub, dual, loaded = ReadWorn(class, level)
+    local eq, sub, dual, loaded, pow = ReadWorn(class, level)
     local any = false
     for _, l in pairs(eq) do if l > 0 then any = true end end
     if not loaded or not (any or not me.worn) then return end
-    me.level, me.worn = level, { eq = eq, sub = sub, dual = dual and true or false }
+    me.level, me.worn = level, { eq = eq, pow = pow, sub = sub, dual = dual and true or false }
 end
 
 -- Another character of yours ("Name-Surname") in the place of you: class, level, professions and gear as they were
@@ -359,7 +381,7 @@ local function OtherContext(key)
         if name == UnitName("player") and realm then name = name .. " " .. realm end -- (its surname)
         c = { name = name, class = inv.class or char.class, level = inv.worn and inv.level or nil,
             skills = type(char.profs) == "table" and char.profs or {}, alts = ReadAlts(key),
-            equipped = worn.eq or {}, equippedSub = worn.sub or {}, dual = worn.dual }
+            equipped = worn.eq or {}, strength = worn.pow or {}, equippedSub = worn.sub or {}, dual = worn.dual }
         otherCtx[key] = c
     end
     c.book, c.prices = ctx.book, ctx.prices -- (one price book for all)
@@ -414,7 +436,8 @@ function ns.BeginScan(force)
     if not faction or not ns.HasPrices() then contextAt = nil end
     ctx.alts = ReadAlts()
     ctx.class = select(2, UnitClass("player"))
-    ctx.equipped, ctx.equippedSub, ctx.dual = ReadWorn(ctx.class, ctx.level)
+    local _
+    ctx.equipped, ctx.equippedSub, ctx.dual, _, ctx.strength = ReadWorn(ctx.class, ctx.level)
 end
 
 -- true once Bags QoL has scanned the auction house on this server and faction
@@ -941,12 +964,20 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
         local wornSub = classID == 4 and ctx.equippedSub and ctx.equippedSub[equipLoc]
         local lighter = classID == 4 and subclassID >= 1 and subclassID <= 4
             and wornSub and wornSub >= 1 and wornSub <= 4 and subclassID < wornSub
+        local weaker -- of a higher item level, but what you wear is of a better quality
         if usable and not lighter then
             local worn = ctx.equipped[equipLoc] or 0
             -- an upgrade only if it's for your level: old gear (more than 10 levels below you) is judged by price
             local ml = minLevel or 0
             if (itemLevel or 0) > worn and ml <= ctx.level + 3 and ml >= ctx.level - 10 then
-                return "K", ("Higher item level than what you wear (%d vs %d)."):format(itemLevel, worn), 0
+                -- (a character saved by an older version: only the item level is known)
+                local mine = ctx.strength and ctx.strength[equipLoc]
+                -- (heavier armor than you wear there protects more, whatever its quality: only the item level counts)
+                local heavier = classID == 4 and subclassID <= 4 and wornSub and wornSub >= 1 and subclassID > wornSub
+                if not mine or heavier or Strength(quality, itemLevel, classID) > mine then
+                    return "K", ("Higher item level than what you wear (%d vs %d)."):format(itemLevel, worn), 0
+                end
+                weaker = true
             end
         end
         if quality >= 4 then return "K", "Epic: decide yourself.", 0 end
@@ -956,6 +987,7 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
         if not usable and slots and not TOOLS[itemID] then
             why = (later40 and "You can wear it from level 40. " or "You can't use it. ") .. why
         end
+        if weaker then why = "Weaker than what you wear: the worn one is of a better quality. " .. why end
         if quality < 2 then return v, why, value end -- (white gear: a vendor's, as ever)
         return Unsure(v, why, value, itemID, bound, bindType)
     end

@@ -20,7 +20,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **Empty slots as one**, with how many are free; click the title to see them all.
 - **New items glow** in the colour of their quality until you hover them, and each section says how many are new.
 - **Item level on weapons and armor**, and **BoE** on items that bind on equip and are not bound yet (optional).
-- **Upgrade arrows**: a green arrow on gear of a higher item level than what you wear in that slot. Those items are kept.
+- **Upgrade arrows**: a green arrow on gear that looks stronger than what you wear in that slot, from its item level and its quality. Those items are kept.
 - **Make Room**: when your bags are almost full, quest items you no longer need and that nobody pays for, then the cheapest items in Sell get the numbers **1, 2, 3**, and the **Make room** button destroys number 1 to free a slot. It always asks first, one item per click. The free-slot count turns orange, then red when your bags are full. Set when it starts in the options or with `/qb room <number>`.
 - **Drag an item onto a section** (Keep, Quest, Auction, Disenchant or Sell) to choose its label yourself. While you hold it, the sections light up and all five labels show at the bottom of the window. **Alt+click** puts it back to automatic, or makes an automatic item a favorite.
 - **Favorites**: drag an item onto the star at the bottom of the window (or onto the Favorites section), or Alt+click it. It gets a small gold star and its own section at the top of Keep, on all your characters, and Bags QoL never sells it, destroys it or puts it in the bank.

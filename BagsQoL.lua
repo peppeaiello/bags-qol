@@ -878,7 +878,7 @@ local OPTION_LIST = {
       tip = "On the Send Mail page, a panel lists what you carry that your other characters can use. Prepare writes the name and attaches the items; you press Send." },
     { head = "Icons and tooltips" },
     { key = "hideOverlays", invert = true, label = "Item level, upgrade arrow and BoE",
-      tip = "On weapons and armor: the item level (bottom left), BoE when it binds on equip and isn't bound yet, and a green arrow when its item level is higher than what you wear there." },
+      tip = "On weapons and armor: the item level (bottom left), BoE when it binds on equip and isn't bound yet, and a green arrow when it looks stronger than what you wear there (item level and quality)." },
     { key = "longTips", invert = true, label = "Short tooltips",
       tip = "Item tooltips show only the main lines. Hold Alt for the details: how many are sold, averages and trends, disenchant materials, and each character's count." },
     { key = "hideSellLines", invert = true, label = "Vendor, auction and disenchant",
