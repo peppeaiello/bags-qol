@@ -17,7 +17,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **Keyring** in its own section: your keys are always kept, and never count as bag space. The game's keyring button opens it.
 - **Free slots on the game's bag bar**: the backpack button shows for example **5/89**, orange when space is running out and red when your bags are full (optional).
 - **Small sections side by side**: sections with one row of items share a line, so there is less to scroll (optional).
-- **Empty slots as one**, with how many are free; click the title to see them all. A thin bar under the title shows how full your bags are.
+- **Empty slots as one**, with how many are free; click the title to see them all.
 - **New items glow** in the colour of their quality until you hover them, and each section says how many are new.
 - **Item level on weapons and armor**, and **BoE** on items that bind on equip and are not bound yet (optional).
 - **Upgrade arrows**: a green arrow on gear of a higher item level than what you wear in that slot. Those items are kept.

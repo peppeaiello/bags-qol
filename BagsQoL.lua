@@ -456,26 +456,6 @@ local function NewWindow(kind)
     ns.Rule(line)
     ns.PaintTexture(line, "border", 0.6)
 
-    -- under the band, a thin bar: how full the bags are
-    local barBack = f:CreateTexture(nil, "BORDER")
-    barBack:SetPoint("TOPLEFT", line, "BOTTOMLEFT")
-    barBack:SetPoint("TOPRIGHT", line, "BOTTOMRIGHT")
-    barBack:SetHeight(2)
-    barBack:SetTexture("Interface\\Buttons\\WHITE8X8")
-    barBack:SetVertexColor(1, 1, 1, 0.08)
-    local bar = f:CreateTexture(nil, "ARTWORK")
-    bar:SetPoint("TOPLEFT", barBack)
-    bar:SetHeight(2)
-    bar:SetTexture("Interface\\Buttons\\WHITE8X8")
-    bar:Hide()
-    local barPart, barState -- how much of it is full (nil: not known), "low" or "full" when room is running out
-    local function PaintBar(L)
-        if barState == "full" then bar:SetVertexColor(1, 0.25, 0.25)
-        elseif barState == "low" then bar:SetVertexColor(1, 0.6, 0.2)
-        else bar:SetVertexColor(L.scroll[1], L.scroll[2], L.scroll[3]) end
-    end
-    ns.OnLook(PaintBar)
-
     local icon = f:CreateTexture(nil, "ARTWORK")
     icon:SetSize(34, 34)
     icon:SetPoint("TOPLEFT", 10, -10)
@@ -507,8 +487,6 @@ local function NewWindow(kind)
             else w.free:SetTextColor(1, 1, 1) end
             w.total:SetText("/ " .. total)
         end
-        barPart, barState = free and total > 0 and (total - free) / total or nil, state
-        PaintBar(ns.look)
         w.PlaceHeader()
     end
 
@@ -764,7 +742,7 @@ local function NewWindow(kind)
     end
 
     -- The header follows the window width: the search box takes the room right of your name and the free slots
-    -- (up to 190), and the bar under the band gets its length.
+    -- (up to 190).
     function w.PlaceHeader()
         local frameW = f:GetWidth() or 0
         if frameW <= 0 then return end
@@ -773,8 +751,6 @@ local function NewWindow(kind)
         if w.free:IsShown() then text = text + 14 + (w.free:GetStringWidth() or 0) + (w.total:GetStringWidth() or 0) end
         -- (the box's own frame is drawn about 5 pixels outside its left edge)
         search:SetWidth(math.max(60, math.min(190, frameW - 10 - text - 12 - 5)))
-        bar:SetShown((barPart or 0) > 0)
-        if (barPart or 0) > 0 then bar:SetWidth(math.max(1, (frameW - 2) * barPart)) end
     end
     hooksecurefunc(w.subtitle, "SetText", function() w.PlaceHeader() end)
 
