@@ -4178,9 +4178,17 @@ end
 -- A release with only fixes leaves the list as it is, and nothing opens.
 ---------------------------------------------------------------------------
 ns.NEWS = {
-    version = "1.13.0",
-    { icon = "INV_Misc_Note_01", title = "Shorter item tooltips",
-      text = "Only the main lines. Hold Alt for every detail, or turn off Short tooltips in Options." },
+    version = "1.14.0",
+    { icon = "INV_Misc_Bag_08", title = "A new look",
+      text = "Small sections share a line and empty slots show as one, so there is less to scroll. Click a title to open or close it." },
+    { icon = "INV_Misc_Spyglass_03", title = "Icons you can read at a glance",
+      text = "White item level, BoE at the top left, and three small bars for how fast an item sells: green fast, yellow slowly, red hardly ever." },
+    { icon = "INV_Chest_Cloth_17", title = "Smarter upgrades",
+      text = "The green arrow counts quality too: a green item barely above your blue one is no longer kept as an upgrade." },
+    { icon = "INV_Fabric_Silk_01", title = "What your materials are worth",
+      text = "The Materials section shows their total value. Hover its title for the list." },
+    { icon = "INV_Misc_GroupLooking", title = "Forget an old character",
+      text = "Click your name under the title, then right-click a character you deleted." },
 }
 
 do
