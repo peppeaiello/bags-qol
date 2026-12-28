@@ -16,7 +16,9 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - **Search** with a quick **X** to clear it, **sort**, collapsible sections, and special bags (soul bags and others) in their own sections. Herb, mining and other gathering bags, and the materials in Keep, show what their contents are worth; hover the title for the list.
 - **Keyring** in its own section: your keys are always kept, and never count as bag space. The game's keyring button opens it.
 - **Free slots on the game's bag bar**: the backpack button shows for example **5/89**, orange when space is running out and red when your bags are full (optional).
-- **New items glow** until you hover them.
+- **Small sections side by side**: sections with one row of items share a line, so there is less to scroll (optional).
+- **Empty slots as one**, with how many are free; click the title to see them all. A thin bar under the title shows how full your bags are.
+- **New items glow** in the colour of their quality until you hover them, and each section says how many are new.
 - **Item level on weapons and armor**, and **BoE** on items that bind on equip and are not bound yet (optional).
 - **Upgrade arrows**: a green arrow on gear of a higher item level than what you wear in that slot. Those items are kept.
 - **Make Room**: when your bags are almost full, quest items you no longer need and that nobody pays for, then the cheapest items in Sell get the numbers **1, 2, 3**, and the **Make room** button destroys number 1 to free a slot. It always asks first, one item per click. The free-slot count turns orange, then red when your bags are full. Set when it starts in the options or with `/qb room <number>`.
@@ -41,7 +43,7 @@ Most bag addons only put your items in order. Bags QoL also tells you **what eac
 - All Bags QoL lines sit together in the item tooltip, under a gold **Bags QoL** title. The tooltip is short: **hold Alt** for every detail (optional).
 - **Price trend**: how the price moved in the last 8, 12 and 24 hours, and how many are listed.
 - **Sold or expired**: an estimate of how well an item sells, from one scan to the next.
-- **Does it really sell?** Items in the Auction section get a dot from your scans: **green** sells fast, **yellow** slowly, **red** hardly ever.
+- **Does it really sell?** Items in the Auction section get small bars from your scans: **three green** sells fast, **two yellow** slowly, **one red** hardly ever.
 - **Old prices reminder**: when your last scan is more than 3 days old, the auction house reminds you and the Scan tab glows.
 - **Sell all** at merchants, plus optional **auto-sell of grey items**. Green items and recipes without a known auction price are left out: check them first.
 - **Buy back** the whole last sale in one click (it asks first, with the price). If you buy back an item Bags QoL sold, it is **always kept** from then on.

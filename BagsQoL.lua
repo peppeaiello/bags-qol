@@ -134,6 +134,51 @@ do
         { key = "minimal", name = "Minimal dark", bg = { 0.06, 0.06, 0.06 }, hd = { 0.10, 0.10, 0.10 }, ac = { 0.45, 0.45, 0.45 } },
     }
     ns.look = {}
+
+    -- Thin lines are one real pixel of this screen, whatever the UI scale: a line one unit thick can be less than
+    -- a pixel, and then it's missing on some sides. ns.Edge gives a frame its background and border, ns.Rule makes
+    -- a texture one pixel thick; both are done again when the scale changes.
+    local WHITE = "Interface\\Buttons\\WHITE8X8"
+    local thin = {} -- { frame = , px = , fit = function(px) }
+    local function Pixel(region)
+        if PixelUtil and PixelUtil.GetNearestPixelSize then
+            local ok, px = pcall(PixelUtil.GetNearestPixelSize, 1, region:GetEffectiveScale(), 1)
+            if ok and type(px) == "number" and px > 0 then return px end
+        end
+        return 1
+    end
+    local function Fit(o)
+        local px = Pixel(o.frame)
+        if o.px == px then return end
+        o.px = px
+        o.fit(px)
+    end
+    -- paint: gives the frame its colours again (a new border comes without them)
+    function ns.Edge(frame, paint)
+        local o = { frame = frame }
+        function o.fit(px)
+            frame:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = px })
+            if o.ready then paint() end
+        end
+        thin[#thin + 1] = o
+        Fit(o)
+        o.ready = true
+    end
+    function ns.Rule(tex, vertical)
+        local o = { frame = tex:GetParent() }
+        function o.fit(px) if vertical then tex:SetWidth(px) else tex:SetHeight(px) end end
+        thin[#thin + 1] = o
+        Fit(o)
+    end
+    local watch = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_LOGIN", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do watch:RegisterEvent(e) end
+    watch:SetScript("OnEvent", function(self, event)
+        -- (some buttons are the game's secure ones: not during a fight)
+        if InCombatLockdown() then self:RegisterEvent("PLAYER_REGEN_ENABLED") return end
+        if event == "PLAYER_REGEN_ENABLED" then self:UnregisterEvent(event) end
+        for _, o in ipairs(thin) do Fit(o) end
+    end)
+
     local painters = {}
     function ns.OnLook(fn)
         painters[#painters + 1] = fn
@@ -156,6 +201,25 @@ do
         local k = (least - top) / (1 - top)
         return { c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c[3] + (1 - c[3]) * k }
     end
+    -- how light a colour is for the eye (0 black, 1 white), and a colour made lighter until text in it reads well on
+    -- the header (7 to 1, what is asked of small text)
+    local function Light(c)
+        local l = 0
+        for i, k in ipairs({ 0.2126, 0.7152, 0.0722 }) do
+            local v = c[i]
+            l = l + k * (v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4)
+        end
+        return l
+    end
+    local function Readable(c, back)
+        local least = 7 * (Light(back) + 0.05) - 0.05
+        for i = 0, 100 do
+            local k = i / 100
+            local m = { c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c[3] + (1 - c[3]) * k }
+            if Light(m) >= least then return m end
+        end
+        return { 1, 1, 1 }
+    end
     local function Plus(c, n) return { c[1] + n, c[2] + n, c[3] + n } end
     local function Color(c) -- a saved colour, if it's a good one
         if type(c) ~= "table" then return nil end
@@ -172,7 +236,7 @@ do
         L.bg = bg and Dark(bg) or t.bg
         L.hd = bg and Plus(L.bg, 0.04) or t.hd
         L.ac = ac or t.ac
-        L.title = (not ac and t.title) or Bright(L.ac, 0.75)
+        L.title = (not ac and t.title) or Readable(L.ac, L.hd)
         L.border = Times(L.ac, 0.73)
         -- what must be seen also with black borders: check marks, the opacity slider, the scroll bar
         L.mark = Bright(L.ac, 0.45)
@@ -198,12 +262,14 @@ do
 
     -- a window's background and border; menus lie over other things, so they never get very see-through
     function ns.PaintPanel(frame, menu)
-        frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        ns.OnLook(function(L)
+        local function Paint()
+            local L = ns.look
             local lift = menu and 0.02 or 0
             frame:SetBackdropColor(L.bg[1] + lift, L.bg[2] + lift, L.bg[3] + lift, menu and math.min(1, math.max(0.9, L.op) + 0.03) or L.op)
             frame:SetBackdropBorderColor(L.border[1], L.border[2], L.border[3], 0.9)
-        end)
+        end
+        ns.Edge(frame, Paint)
+        ns.OnLook(Paint)
     end
     -- a texture or a text in one of the look's colours
     function ns.PaintTexture(tex, which, alpha)
@@ -221,6 +287,13 @@ end
 -- a flat button's colours: lit while what it opens is shown, none for menu rows, brighter under the mouse
 function ns.PaintButton(b, hover)
     local L = ns.look
+    -- a header icon: quiet, in one tint; its own colours under the mouse and while what it opens is shown
+    local lit = (hover or b.active) and true or false
+    if b.icon then
+        b.icon:SetDesaturated(not lit)
+        b.icon:SetVertexColor(lit and 1 or 0.85, lit and 1 or 0.80, lit and 1 or 0.70)
+    end
+    for _, t in ipairs(b.glyph or {}) do t:SetVertexColor(lit and 1 or 0.72, lit and 1 or 0.68, lit and 1 or 0.60) end
     if not b.plain then b:SetBackdropBorderColor(L.border[1], L.border[2], L.border[3], 0.7) end
     if not hover and b.plain and not b.active then b:SetBackdropColor(0, 0, 0, 0) return end
     local c = hover and L.hover or b.active and L.active or L.btn
@@ -232,7 +305,10 @@ local function FlatButton(parent, text, width, template)
     if template then tmpl = tmpl and (template .. ", " .. tmpl) or template end
     local b = CreateFrame("Button", nil, parent, tmpl)
     b:SetSize(width, 20)
-    b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    ns.Edge(b, function()
+        if b.plain then b:SetBackdropBorderColor(0, 0, 0, 0) end
+        ns.PaintButton(b)
+    end)
     b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.text:SetPoint("CENTER")
     b.text:SetText(text)
@@ -273,13 +349,18 @@ local function SetActive(b, on)
 end
 
 -- Header buttons are small squares with an icon (the name shows on hover).
--- tex: a texture path, or { atlas = "name", fallback = "path" }
+-- tex: a texture path, or { atlas = "name", size = its size (none: it fills the button), fallback = "path" }
 local ICON = 22
 local function SetIcon(b, tex)
     if type(tex) == "table" then
         if tex.atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(tex.atlas) then
-            b.icon:SetAtlas(tex.atlas)
             b.icon:SetTexCoord(0, 1, 0, 1)
+            b.icon:SetAtlas(tex.atlas)
+            if tex.size then
+                b.icon:ClearAllPoints()
+                b.icon:SetPoint("CENTER")
+                b.icon:SetSize(tex.size, tex.size)
+            end
             return
         end
         tex = tex.fallback
@@ -296,14 +377,37 @@ local function MakeIconButton(b, title, tex)
     b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
     SetIcon(b, tex)
     b.tipTitle = title
-    b.fullW, b.compactW = ICON, ICON
+    ns.PaintButton(b)
     return b
 end
 
-local VIEW_ICONS = {
-    sections = "Interface\\Icons\\INV_Misc_Note_01",  -- sections (a list)
-    plain = "Interface\\Icons\\INV_Misc_Bag_08",      -- the bags in their order
-}
+-- The top of the panels beside the bags: a band with the title, and the X (none without onClose).
+-- x: where the title starts. It takes the first 34 units of the panel.
+function ns.PanelHeader(p, text, onClose, x)
+    local band = p:CreateTexture(nil, "BACKGROUND", nil, 1)
+    band:SetPoint("TOPLEFT", 1, -1)
+    band:SetPoint("TOPRIGHT", -1, -1)
+    band:SetHeight(32)
+    band:SetTexture("Interface\\Buttons\\WHITE8X8")
+    ns.OnLook(function(L) band:SetVertexColor(L.hd[1], L.hd[2], L.hd[3], L.op * 0.95) end)
+    local line = p:CreateTexture(nil, "BORDER")
+    line:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
+    line:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
+    line:SetTexture("Interface\\Buttons\\WHITE8X8")
+    ns.Rule(line)
+    ns.PaintTexture(line, "border", 0.6)
+    local title = p:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", x or 12, -8)
+    title:SetText(text)
+    ns.PaintText(title, "title")
+    if onClose then
+        local close = CreateFrame("Button", nil, p, "UIPanelCloseButton")
+        close:SetSize(24, 24)
+        close:SetPoint("TOPRIGHT", -4, -4)
+        close:SetScript("OnClick", onClose)
+    end
+    return title
+end
 
 local function CursorUI()
     local x, y = GetCursorPosition()
@@ -316,7 +420,6 @@ end
 -- Each remembers its own place (db.pos / db.bankPos) and size (db.width... / db.bankWidth...).
 ---------------------------------------------------------------------------
 local MIN_W, MIN_H = 400, 220
-local ROW_RIGHT = 32 -- the header buttons end here (the X is to their right)
 local SCROLLBAR = 8 -- room on the right for the scroll bar
 
 local function NewWindow(kind)
@@ -349,9 +452,29 @@ local function NewWindow(kind)
     local line = f:CreateTexture(nil, "BORDER")
     line:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
     line:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
-    line:SetHeight(1)
     line:SetTexture("Interface\\Buttons\\WHITE8X8")
+    ns.Rule(line)
     ns.PaintTexture(line, "border", 0.6)
+
+    -- under the band, a thin bar: how full the bags are
+    local barBack = f:CreateTexture(nil, "BORDER")
+    barBack:SetPoint("TOPLEFT", line, "BOTTOMLEFT")
+    barBack:SetPoint("TOPRIGHT", line, "BOTTOMRIGHT")
+    barBack:SetHeight(2)
+    barBack:SetTexture("Interface\\Buttons\\WHITE8X8")
+    barBack:SetVertexColor(1, 1, 1, 0.08)
+    local bar = f:CreateTexture(nil, "ARTWORK")
+    bar:SetPoint("TOPLEFT", barBack)
+    bar:SetHeight(2)
+    bar:SetTexture("Interface\\Buttons\\WHITE8X8")
+    bar:Hide()
+    local barPart, barState -- how much of it is full (nil: not known), "low" or "full" when room is running out
+    local function PaintBar(L)
+        if barState == "full" then bar:SetVertexColor(1, 0.25, 0.25)
+        elseif barState == "low" then bar:SetVertexColor(1, 0.6, 0.2)
+        else bar:SetVertexColor(L.scroll[1], L.scroll[2], L.scroll[3]) end
+    end
+    ns.OnLook(PaintBar)
 
     local icon = f:CreateTexture(nil, "ARTWORK")
     icon:SetSize(34, 34)
@@ -367,11 +490,32 @@ local function NewWindow(kind)
     w.subtitle = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     w.subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
     w.subtitle:SetTextColor(0.75, 0.75, 0.75)
+    -- next to the name: "29 free / 68"
+    w.free = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    w.free:SetPoint("LEFT", w.subtitle, "RIGHT", 10, 0)
+    w.total = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    w.total:SetPoint("LEFT", w.free, "RIGHT", 4, 0)
+    w.total:SetTextColor(0.6, 0.6, 0.6)
+    -- free: nil when it isn't known; state: "low" (orange), "full" (red) or nil
+    function w.SetFree(free, total, state)
+        w.free:SetShown(free ~= nil)
+        w.total:SetShown(free ~= nil)
+        if free then
+            w.free:SetText(free .. " free")
+            if state == "full" then w.free:SetTextColor(1, 0.25, 0.25)
+            elseif state == "low" then w.free:SetTextColor(1, 0.6, 0.2)
+            else w.free:SetTextColor(1, 1, 1) end
+            w.total:SetText("/ " .. total)
+        end
+        barPart, barState = free and total > 0 and (total - free) / total or nil, state
+        PaintBar(ns.look)
+        w.PlaceHeader()
+    end
 
     -- the X sits inside the header band, on the row of the buttons
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetSize(24, 24)
-    close:SetPoint("TOPRIGHT", -5, -8) -- (moved next to the icons below)
+    close:SetPoint("TOPRIGHT", -8, -7)
     w.close = close
 
     local function SavePosition()
@@ -388,16 +532,31 @@ local function NewWindow(kind)
     end)
 
     w.viewButton = FlatButton(f, "Sections", 70)
-    w.viewButton:SetPoint("TOPRIGHT", -ROW_RIGHT, -10)
+    w.viewButton:SetPoint("RIGHT", close, "LEFT", -6, 0) -- (the bags window puts Options in between)
     w.viewButton.tip = "Switch between sections and the plain bag order."
-    MakeIconButton(w.viewButton, "Sections", VIEW_ICONS.sections)
-    -- the X on the same line as the icons: centred on them, just to their right
-    close:ClearAllPoints()
-    close:SetPoint("LEFT", w.viewButton, "RIGHT", 2, 0)
+    w.viewButton:SetSize(ICON, ICON)
+    w.viewButton.text:Hide()
+    do -- its picture is drawn: three lines (sections) or a small grid (the bags in their order)
+        local glyph = {}
+        local function Part(plain, x, y, wide, high)
+            local t = w.viewButton:CreateTexture(nil, "ARTWORK")
+            t:SetTexture("Interface\\Buttons\\WHITE8X8")
+            t:SetSize(wide, high)
+            t:SetPoint("CENTER", x, y)
+            t.plain = plain
+            glyph[#glyph + 1] = t
+        end
+        for i = -1, 1 do
+            Part(false, 0, i * 5, 14, 2)
+            for j = -1, 1 do Part(true, j * 5, i * 5, 4, 4) end
+        end
+        w.viewButton.glyph = glyph
+        ns.PaintButton(w.viewButton)
+    end
     -- shows what you see now; click to switch
     function w.UpdateViewButton()
         local plain = db and db.view == "plain"
-        SetIcon(w.viewButton, plain and VIEW_ICONS.plain or VIEW_ICONS.sections)
+        for _, t in ipairs(w.viewButton.glyph) do t:SetShown(t.plain == (plain and true or false)) end
         w.viewButton.tipTitle = plain and "Bag order" or "Sections"
     end
 
@@ -406,7 +565,7 @@ local function NewWindow(kind)
         w.sortButton = FlatButton(f, "Sort", 50)
         w.sortButton:SetPoint("RIGHT", w.viewButton, "LEFT", -4, 0)
         MakeIconButton(w.sortButton, "Sort",
-            { atlas = "bags-button-autosort-up", fallback = "Interface\\Icons\\INV_Pet_Broom" })
+            { atlas = "bags-button-autosort-up", size = 26, fallback = "Interface\\Icons\\INV_Pet_Broom" })
         w.sortButton.tip = w.isBank and "Let the game tidy your bank." or "Let the game tidy your bags."
         w.sortButton:SetScript("OnClick", function(self)
             if self.disabled then return end -- the bank away from the banker: it can't be sorted
@@ -419,14 +578,23 @@ local function NewWindow(kind)
     local search = CreateFrame("EditBox", name .. "Search", f, "InputBoxTemplate")
     w.search = search
     search:SetSize(190, 18)
-    search:SetPoint("TOPRIGHT", -ROW_RIGHT - 2, -36)
+    search:SetPoint("TOPRIGHT", -10, -37)
     search:SetAutoFocus(false)
     w.searchHint = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    w.searchHint:SetPoint("LEFT", 2, 0)
+    w.searchHint:SetPoint("LEFT", 16, 0)
+    local glass = search:CreateTexture(nil, "OVERLAY")
+    glass:SetSize(12, 12)
+    glass:SetPoint("LEFT", 1, 0)
+    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("common-search-magnifyingglass") then
+        glass:SetAtlas("common-search-magnifyingglass")
+    else
+        glass:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
+    end
+    glass:SetVertexColor(0.6, 0.6, 0.6)
     w.searchHint:SetText("Search...")
     search:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() end)
     search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    search:SetTextInsets(0, 16, 0, 0)
+    search:SetTextInsets(16, 16, 0, 0)
     -- the X that clears the search (shown only while there is text)
     local clear = CreateFrame("Button", nil, search)
     clear:SetSize(14, 14)
@@ -454,7 +622,13 @@ local function NewWindow(kind)
 
     w.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     w.hint:SetPoint("BOTTOMRIGHT", -rightPad, 12)
-    w.hint:SetText("Drag an item onto a section to change its label")
+    w.hint:SetText("Drag items between sections")
+    local footLine = f:CreateTexture(nil, "BORDER")
+    footLine:SetPoint("BOTTOMLEFT", 1, FOOTER - 2)
+    footLine:SetPoint("BOTTOMRIGHT", -1, FOOTER - 2)
+    footLine:SetTexture("Interface\\Buttons\\WHITE8X8")
+    ns.Rule(footLine)
+    ns.PaintTexture(footLine, "border", 0.4)
 
     w.actionButton = FlatButton(f, "", 140) -- Sell all (bags) or Buy bank tab (bank)
     w.actionButton:SetPoint("BOTTOMRIGHT", -rightPad, 8)
@@ -537,12 +711,30 @@ local function NewWindow(kind)
     thumb:SetTexture("Interface\\Buttons\\WHITE8X8")
     ns.PaintTexture(thumb, "scroll", 0.8)
 
+    -- the last items fade out when there is more below
+    local fade = CreateFrame("Frame", nil, f)
+    fade:SetPoint("BOTTOMLEFT", scroll)
+    fade:SetPoint("BOTTOMRIGHT", scroll)
+    fade:SetHeight(16)
+    fade:SetFrameLevel(f:GetFrameLevel() + 20) -- (over the item buttons, under what you drop on)
+    fade:Hide()
+    fade.tex = fade:CreateTexture(nil, "OVERLAY")
+    fade.tex:SetAllPoints()
+    fade.tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+    fade.works = fade.tex.SetGradient and CreateColor and true or false
+    ns.OnLook(function(L)
+        if not fade.works then return end
+        fade.works = pcall(fade.tex.SetGradient, fade.tex, "VERTICAL",
+            CreateColor(L.bg[1], L.bg[2], L.bg[3], 0.9), CreateColor(L.bg[1], L.bg[2], L.bg[3], 0))
+    end)
+
     function w.UpdateScroll()
         local viewH = scroll:GetHeight()
         local contentH = content:GetHeight()
         local maxScroll = math.max(0, contentH - viewH)
         local cur = math.min(scroll:GetVerticalScroll(), maxScroll)
         scroll:SetVerticalScroll(cur)
+        fade:SetShown(fade.works and maxScroll - cur > 1)
         if maxScroll <= 0 or viewH <= 0 then
             track:Hide() thumb:Hide()
             return
@@ -571,31 +763,18 @@ local function NewWindow(kind)
         w.UpdateScroll()
     end
 
-    -- The header follows the window width: the buttons get narrower in a narrow window, and the
-    -- search box spans the row of buttons (never over your name and the free slots on the left).
-    -- w.headerButtons: right to left, each with its normal and narrow width.
-    w.headerButtons = { w.viewButton, w.sortButton }
+    -- The header follows the window width: the search box takes the room right of your name and the free slots
+    -- (up to 190), and the bar under the band gets its length.
     function w.PlaceHeader()
         local frameW = f:GetWidth() or 0
         if frameW <= 0 then return end
-        local compact = frameW < 470
-        local rowW = 0
-        for _, b in ipairs(w.headerButtons) do
-            b.fullW = b.fullW or b:GetWidth()
-            if b:IsShown() then
-                b:SetWidth(compact and (b.compactW or b.fullW) or b.fullW)
-                rowW = rowW + (compact and (b.compactW or b.fullW) or b.fullW) + 4
-            end
-        end
-        rowW = rowW - 4
-        local rowLeft = frameW - ROW_RIGHT - rowW
-        -- the name and the free slots: 52 is where the title (and the line under it) start
-        local subRight = 52 + (w.subtitle:GetStringWidth() or 0) + 12
-        local left = math.max(frameW - ROW_RIGHT - 2 - 190, subRight)
-        -- (the box's own frame is drawn about 5 pixels outside its edges)
-        search:ClearAllPoints()
-        search:SetPoint("TOPRIGHT", f, "TOPRIGHT", -ROW_RIGHT - 2, -36)
-        search:SetWidth(math.max(60, frameW - ROW_RIGHT - 2 - left - 5))
+        -- (52 is where the title, and the line under it, start)
+        local text = 52 + (w.subtitle:GetStringWidth() or 0)
+        if w.free:IsShown() then text = text + 14 + (w.free:GetStringWidth() or 0) + (w.total:GetStringWidth() or 0) end
+        -- (the box's own frame is drawn about 5 pixels outside its left edge)
+        search:SetWidth(math.max(60, math.min(190, frameW - 10 - text - 12 - 5)))
+        bar:SetShown((barPart or 0) > 0)
+        if (barPart or 0) > 0 then bar:SetWidth(math.max(1, (frameW - 2) * barPart)) end
     end
     hooksecurefunc(w.subtitle, "SetText", function() w.PlaceHeader() end)
 
@@ -615,22 +794,23 @@ local f = bagWin.f -- the bags window (most of the code below is about it)
 -- Bags window only: Options menu and the Bank button
 ---------------------------------------------------------------------------
 local optionsButton = FlatButton(f, "Options", 60)
-MakeIconButton(optionsButton, "Options", "Interface\\Icons\\INV_Misc_Gear_01")
-optionsButton:SetPoint("RIGHT", bagWin.sortButton or bagWin.viewButton, "LEFT", -4, 0)
+MakeIconButton(optionsButton, "Options",
+    { atlas = "questlog-icon-setting", size = 16, fallback = "Interface\\Icons\\INV_Misc_Gear_01" })
+-- from right to left: the X, Options, then what changes this window (view, Sort), then what opens others (Bank, Overview)
+optionsButton:SetPoint("RIGHT", bagWin.close, "LEFT", -2, 0)
+bagWin.viewButton:ClearAllPoints()
+bagWin.viewButton:SetPoint("RIGHT", optionsButton, "LEFT", -10, 0)
 optionsButton.tip = "Bags QoL options."
 
 local bankButton = FlatButton(f, "Bank", 46)
-bankButton:SetPoint("RIGHT", optionsButton, "LEFT", -4, 0)
+bankButton:SetPoint("RIGHT", bagWin.sortButton or bagWin.viewButton, "LEFT", -10, 0)
 MakeIconButton(bankButton, "Bank", "Interface\\Icons\\INV_Box_02")
-table.insert(bagWin.headerButtons, optionsButton)
-table.insert(bagWin.headerButtons, bankButton)
 bankButton.tip = "Open your bank. Away from the banker it shows what was there at your last visit."
 
 do -- (the Overview window itself is further down)
     local b = FlatButton(f, "Overview", 60)
     b:SetPoint("RIGHT", bankButton, "LEFT", -4, 0)
     MakeIconButton(b, "Overview", "Interface\\Icons\\INV_Misc_Coin_01")
-    table.insert(bagWin.headerButtons, b)
     b.tip = "What your things are worth, what to do with your quest items, and what sells well right now."
     b:SetScript("OnClick", function() if ns.ToggleOverview then ns.ToggleOverview() end end)
     ns.overviewButton = b
@@ -710,6 +890,8 @@ local OPTION_LIST = {
     { head = "Bags and bank" },
     { key = "keepOneGroup", invert = true, label = "Split Keep into groups",
       tip = "Keep is shown as Gear, Consumables, Materials and Other, each with its own +/-. Turn it off for one Keep section." },
+    { key = "noBeside", invert = true, label = "Small sections side by side",
+      tip = "Sections with one row of items share a line when they fit, so there is less to scroll." },
     { key = "roomAt", count = true, label = "Make Room at",
       tip = "When your bags have this many free slots or fewer, quest items whose quests are over for you and that nobody pays for, then the cheapest items in Sell get numbers 1, 2, 3 and a Make room button destroys number 1 (it always asks first). Change the number with - and +; click the name to turn it off or on." },
     { key = "hideBarCount", invert = true, label = "Free slots on the bag bar",
@@ -755,29 +937,23 @@ local function UpdateSwitches()
 end
 
 do -- (the panel itself)
-local W, PADO = 270, 12
-local title = options:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-title:SetPoint("TOPLEFT", PADO, -10)
-title:SetText("Options")
-ns.PaintText(title, "title")
-local close = CreateFrame("Button", nil, options, "UIPanelCloseButton")
-close:SetSize(24, 24)
-close:SetPoint("TOPRIGHT", -4, -5)
-close:SetScript("OnClick", function() options:Hide() end)
+local W, PADO = 280, 12
+ns.PanelHeader(options, "Options", function() options:Hide() end)
 
 local y = 36
 local function Head(text)
     y = y + 4
-    local h = options:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local h = options:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     h:SetPoint("TOPLEFT", PADO, -y)
     h:SetText(text)
     ns.PaintText(h, "title")
     local rule = options:CreateTexture(nil, "ARTWORK")
-    rule:SetPoint("TOPLEFT", PADO, -y - 15)
-    rule:SetSize(W - PADO * 2, 1)
+    rule:SetPoint("TOPLEFT", PADO, -y - 16)
+    rule:SetWidth(W - PADO * 2)
     rule:SetTexture("Interface\\Buttons\\WHITE8X8")
+    ns.Rule(rule)
     ns.PaintTexture(rule, "border", 0.5)
-    y = y + 20
+    y = y + 21
 end
 
 local function Switch(opt)
@@ -816,7 +992,7 @@ local function Switch(opt)
         PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
         UpdateSwitches()
         if opt.key == "blizzBank" and ns.ApplyBankChoice then ns.ApplyBankChoice() end
-        if opt.key == "keepOneGroup" and ns.Layout then ns.Layout() end
+        if (opt.key == "keepOneGroup" or opt.key == "noBeside") and ns.Layout then ns.Layout() end
         if opt.key == "hideOverlays" and ns.Layout then ns.Layout() end
         if opt.key == "roomAt" and ns.Refresh then ns.Refresh() end
         if opt.key == "roomAt" or opt.key == "hideBarCount" then ns.UpdateBarCount() end
@@ -880,7 +1056,13 @@ y = y + 8
 local looks = FlatButton(options, "Appearance: themes, colors, opacity", W - PADO * 2)
 looks:SetPoint("TOPLEFT", PADO, -y)
 looks:SetScript("OnClick", function() ns.ToggleAppearance() end)
-options:SetSize(W, y + 20 + PADO)
+y = y + 28
+local how = options:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+how:SetPoint("TOPLEFT", PADO, -y)
+how:SetWidth(W - PADO * 2)
+how:SetJustifyH("LEFT")
+how:SetText("To change an item's label, drag it onto another section, or onto the names that appear at the bottom of the window. Alt+click makes it a favorite.")
+options:SetSize(W, y + math.max(36, math.ceil(how:GetStringHeight() or 0)) + PADO)
 
 options:SetScript("OnShow", function()
     UpdateSwitches()
@@ -917,12 +1099,25 @@ local function GetHeader(w, i)
     h:EnableMouse(true)
     h:SetScript("OnMouseUp", function(self)
         if not self.key then return end
-        db.collapsed[self.key] = (not db.collapsed[self.key]) or nil
+        -- (opened, the empty slots go to a line of their own and another title comes under the mouse:
+        -- the second half of a double click must not close that one)
+        local now = GetTime()
+        if ns.headKey and ns.headKey ~= self.key and now - ns.headAt < 0.4 then return end
+        ns.headKey, ns.headAt = self.key, now
+        if self.key == "empty" then
+            db.emptyOpen = not db.emptyOpen or nil -- (closed, it's one slot with their number)
+        else
+            db.collapsed[self.key] = (not db.collapsed[self.key]) or nil
+        end
         PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 856)
         ns.LayoutWindow(w)
+        -- its tooltip may say something else now
+        if GameTooltip:IsOwned(self) then
+            GameTooltip:Hide()
+            if self:IsMouseOver() then self:GetScript("OnEnter")(self) end
+        end
     end)
     h:SetScript("OnEnter", function(self)
-        self.label:SetAlpha(0.75)
         if self.tipFn then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             local ok = pcall(self.tipFn, GameTooltip)
@@ -930,7 +1125,6 @@ local function GetHeader(w, i)
         end
     end)
     h:SetScript("OnLeave", function(self)
-        self.label:SetAlpha(1)
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
     h.bar = h:CreateTexture(nil, "ARTWORK")
@@ -939,16 +1133,31 @@ local function GetHeader(w, i)
     h.bar:SetTexture("Interface\\Buttons\\WHITE8X8")
     h.label = h:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     h.label:SetPoint("LEFT", h.bar, "RIGHT", 6, 0)
-    h.value = h:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    h.count = h:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") -- how many, right after the title
+    h.count:SetPoint("LEFT", h.label, "RIGHT", 8, 0)
+    h.count:SetTextColor(0.7, 0.7, 0.7)
+    h.light = h:CreateTexture(nil, "HIGHLIGHT")
+    h.light:SetAllPoints()
+    h.light:SetColorTexture(1, 1, 1, 0.06)
+    h.value = h:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") -- the money, on the right
     h.value:SetPoint("RIGHT")
     h.value:SetTextColor(0.85, 0.85, 0.85)
     h.rule = h:CreateTexture(nil, "BACKGROUND")
     h.rule:SetPoint("BOTTOMLEFT", 0, -1)
     h.rule:SetPoint("BOTTOMRIGHT", 0, -1)
-    h.rule:SetHeight(1)
     h.rule:SetTexture("Interface\\Buttons\\WHITE8X8")
+    ns.Rule(h.rule)
     w.headers[i] = h
     return h
+end
+
+-- the number after a section's title, and how many of its items are new
+function ns.CountNew(h)
+    local n = 0
+    for _, e in ipairs(h.items or {}) do
+        if e.info and e.stackKey and not e.ghost and db.newItems and db.newItems[e.stackKey] then n = n + 1 end
+    end
+    h.count:SetText((h.countText or "") .. ((n > 0 and not h.tight) and ("  |cffcce6ff%d new|r"):format(n) or ""))
 end
 
 ---------------------------------------------------------------------------
@@ -984,14 +1193,15 @@ local function AddBadge(b)
     b.badgeText:SetPoint("CENTER", b.badge, "CENTER", 0, 0)
     b.badgeText:SetDrawLayer("OVERLAY", 7)
 
-    -- gear: item level (bottom left), upgrade arrow (top right), BoE (bottom right)
+    -- every corner has one job: top left what it is (star, letter, BoE), top right one signal (Make Room, the
+    -- upgrade arrow or how fast it sells), bottom left the item level, bottom right how many
     b.ilvlText = b:CreateFontString(nil, "OVERLAY")
-    b.ilvlText:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    if Number12Font_o1 then b.ilvlText:SetFontObject(Number12Font_o1) else b.ilvlText:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE") end
     b.ilvlText:SetPoint("BOTTOMLEFT", 2, 2)
     b.ilvlText:SetDrawLayer("OVERLAY", 7)
     b.boeText = b:CreateFontString(nil, "OVERLAY")
-    b.boeText:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
-    b.boeText:SetPoint("BOTTOMRIGHT", -2, 3) -- (gear never stacks: the count corner is free)
+    b.boeText:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    b.boeText:SetPoint("TOPLEFT", 2, -2) -- (ShowOverlays moves it under a star or a letter)
     b.boeText:SetDrawLayer("OVERLAY", 7)
     b.boeText:SetText("BoE")
     b.boeText:SetTextColor(0.4, 0.9, 1)
@@ -1025,18 +1235,25 @@ local function AddBadge(b)
     b.roomNum:SetPoint("CENTER", b.roomRing, "CENTER", 0, 0)
     b.roomNum:SetDrawLayer("OVERLAY", 7)
     b.roomNum:SetTextColor(1, 0.65, 0.25)
-    -- Auction: green sells fast, yellow slowly, red hardly ever (from your scans)
-    b.sellDot = b:CreateTexture(nil, "OVERLAY", nil, 7)
-    b.sellDot:SetTexture(CIRCLE)
-    b.sellDot:SetSize(9, 9)
-    b.sellDot:SetPoint("TOPRIGHT", -3, -3)
-    b.sellDot:Hide()
-    b.sellRim = b:CreateTexture(nil, "OVERLAY", nil, 6)
-    b.sellRim:SetTexture(CIRCLE)
-    b.sellRim:SetSize(12, 12)
-    b.sellRim:SetPoint("CENTER", b.sellDot, "CENTER")
-    b.sellRim:SetVertexColor(0, 0, 0, 0.9)
-    b.sellRim:Hide()
+    -- Auction: three bars, all green when it sells fast, two yellow when slowly, one red when hardly ever (from your scans)
+    b.sellBack = b:CreateTexture(nil, "OVERLAY", nil, 6)
+    b.sellBack:SetColorTexture(0, 0, 0, 0.75)
+    b.sellBack:SetSize(13, 12)
+    b.sellBack:SetPoint("TOPRIGHT", -2, -2)
+    b.sellBack:Hide()
+    b.sellBars = {}
+    for i = 1, 3 do
+        local t = b:CreateTexture(nil, "OVERLAY", nil, 7)
+        t:SetTexture("Interface\\Buttons\\WHITE8X8")
+        t:SetSize(3, 1 + i * 3)
+        t:SetPoint("BOTTOMLEFT", b.sellBack, "BOTTOMLEFT", 1 + (i - 1) * 4, 1)
+        t:Hide()
+        b.sellBars[i] = t
+    end
+    -- the empty slots closed to one: how many they are
+    b.freeNum = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    b.freeNum:SetPoint("CENTER")
+    b.freeNum:SetTextColor(0.8, 0.8, 0.8)
     -- a favorite: a small gold star (top left, next to the label letter when there is one)
     b.favStar = b:CreateTexture(nil, "OVERLAY", nil, 7)
     b.favStar:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_1")
@@ -1061,14 +1278,14 @@ ns.LIQ_COLOR, ns.LIQ_TEXT = LIQ_COLOR, LIQ_TEXT
 local function ShowOverlays(b, e)
     local gear = e and e.info and not db.hideOverlays
     if gear and e.ilvl and e.ilvl > 1 then
-        local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[e.quality or 1]
+        local c = (e.quality or 1) == 0 and 0.7 or 1 -- (white: the border already has the quality's colour)
         b.ilvlText:SetText(e.ilvl)
-        if c then b.ilvlText:SetTextColor(c.r, c.g, c.b) else b.ilvlText:SetTextColor(1, 1, 1) end
+        b.ilvlText:SetTextColor(c, c, c)
         b.ilvlText:Show()
     else
         b.ilvlText:Hide()
     end
-    b.boeText:SetShown(gear and e.boe and true or false)
+    b.freeNum:SetText(e and not e.info and e.freeCount or "")
     local room = e and e.info and e.roomRank
     b.roomNum:SetText(room or "")
     b.roomNum:SetShown(room ~= nil)
@@ -1078,11 +1295,14 @@ local function ShowOverlays(b, e)
     local ac = arrow and ns.ARROW_COLOR[e.upgrade]
     if ac then b.upArrow:SetVertexColor(ac[1], ac[2], ac[3]) end
     b.upArrow:SetShown(arrow)
-    local liq = not arrow and e and e.info and e.verdict == "A" and e.liq
+    local liq = not arrow and not room and e and e.info and e.verdict == "A" and e.liq
     local lc = liq and LIQ_COLOR[liq.level]
-    if lc then b.sellDot:SetVertexColor(lc[1], lc[2], lc[3]) end
-    b.sellDot:SetShown(lc and true or false) -- (lc can be false: "~= nil" would show it everywhere)
-    b.sellRim:SetShown(lc and true or false)
+    local lit = lc and (liq.level == "fast" and 3 or liq.level == "slow" and 2 or 1) or 0
+    b.sellBack:SetShown(lit > 0)
+    for i, t in ipairs(b.sellBars) do
+        if i <= lit then t:SetVertexColor(lc[1], lc[2], lc[3]) else t:SetVertexColor(0.35, 0.35, 0.35) end
+        t:SetShown(lit > 0)
+    end
     local fav = e and e.info and e.fav and true or false
     if fav then
         b.favStar:ClearAllPoints()
@@ -1090,6 +1310,12 @@ local function ShowOverlays(b, e)
     end
     b.favStar:SetShown(fav)
     b.favEdge:SetShown(fav)
+    local boe = gear and e.boe and true or false
+    if boe then
+        b.boeText:ClearAllPoints()
+        b.boeText:SetPoint("TOPLEFT", 2, (fav or b.badge:IsShown()) and -15 or -2)
+    end
+    b.boeText:SetShown(boe)
 end
 
 ---------------------------------------------------------------------------
@@ -1118,6 +1344,7 @@ local function ClearNew(hovered)
             end
         end
     end
+    for _, h in ipairs(bagWin.headers) do if h:IsShown() then ns.CountNew(h) end end
 end
 
 local function NewButton(bag, slot)
@@ -1136,20 +1363,27 @@ local function NewButton(bag, slot)
     if b.NewItemTexture then b.NewItemTexture:Hide() end
     if b.BattlepayItemTexture then b.BattlepayItemTexture:Hide() end
 
-    -- the glow: the game's action-button border, added on top in gold, pulsing
+    -- the glow: the game's own one for new items, in the colour of the item's quality. It pulses three times,
+    -- then stays, softer, until the mouse passes over it.
     b.newGlow = b:CreateTexture(nil, "OVERLAY", nil, 4)
-    b.newGlow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-    b.newGlow:SetBlendMode("ADD")
-    b.newGlow:SetVertexColor(1, 0.85, 0.4)
     b.newGlow:SetPoint("CENTER")
-    b.newGlow:SetSize(SIZE * 1.85, SIZE * 1.85)
+    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("bags-glow-white") then
+        b.newGlow:SetAtlas("bags-glow-white")
+        b.newGlow:SetSize(SIZE, SIZE)
+    else
+        b.newGlow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        b.newGlow:SetSize(SIZE * 1.85, SIZE * 1.85)
+    end
+    b.newGlow:SetBlendMode("ADD")
     b.newGlow:Hide()
     b.newAnim = b.newGlow:CreateAnimationGroup()
-    b.newAnim:SetLooping("BOUNCE")
-    local pulse = b.newAnim:CreateAnimation("Alpha")
-    pulse:SetFromAlpha(1)
-    pulse:SetToAlpha(0.35)
-    pulse:SetDuration(0.8)
+    for i = 1, 6 do
+        local pulse = b.newAnim:CreateAnimation("Alpha")
+        pulse:SetFromAlpha(i % 2 == 1 and 1 or 0.4)
+        pulse:SetToAlpha(i == 6 and 0.55 or i % 2 == 1 and 0.4 or 1)
+        pulse:SetDuration(0.4)
+        pulse:SetOrder(i)
+    end
 
     -- the old bank's own slots (-1): the bag template may not know how to show their tooltip
     if bag == BANK_ID and not USES_TABS then
@@ -1255,8 +1489,8 @@ local function UpdateButton(b, e)
             b.questBang:Hide()
         end
     end
-    -- the game's gold coin on items that go to the vendor
-    if b.JunkIcon then b.JunkIcon:SetShown(e and e.verdict == "S" and true or false) end
+    -- the game's gold coin on what goes to the vendor from a special bag (elsewhere the section or the letter says it)
+    if b.JunkIcon then b.JunkIcon:SetShown(e and e.info and e.special and e.verdict == "S" and db.view ~= "plain" or false) end
     if b.cd then
         if info then
             local start, duration, enable = SlotCooldown(b.bag, b.slot)
@@ -1270,6 +1504,10 @@ local function UpdateButton(b, e)
     b.newKey = info and e and e.stackKey or nil
     local isNew = b.newKey and db.newItems and db.newItems[b.newKey]
     if isNew then
+        local q = info.quality or 1
+        local c = q >= 2 and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+        if c then b.newGlow:SetVertexColor(c.r, c.g, c.b) else b.newGlow:SetVertexColor(0.8, 0.9, 1) end
+        b.newGlow:SetAlpha(0.55) -- (how it stays after the pulses; a new colour puts it back to full)
         if not b.newGlow:IsShown() then b.newGlow:Show() b.newAnim:Play() end
     elseif b.newGlow:IsShown() then
         b.newGlow:Hide() b.newAnim:Stop()
@@ -1428,17 +1666,17 @@ local function Judge(e, info, isQuest, questID, otherChar)
             e.boe = (bindType == 2 and not info.isBound) or nil
         end
     end
-    -- Auction: does it really sell? (a coloured dot on the icon)
+    -- Auction: does it really sell? (the bars on the icon)
     e.liq = (e.verdict == "A" and ns.Liquidity) and ns.Liquidity(info.itemID) or nil
 end
 
--- Keep is shown in groups (greens of different shades)
+-- Keep is shown in groups, all in Keep's green; the Favorites have a star before the name
 local KEEP_GROUPS = {
-    { key = "fav", label = "Favorites", color = { 1.00, 0.82, 0.25 } },
-    { key = "gear", label = "Gear", color = { 0.35, 0.85, 0.45 } },
-    { key = "cons", label = "Consumables", color = { 0.55, 0.90, 0.55 } },
-    { key = "mats", label = "Materials", color = { 0.40, 0.75, 0.55 } },
-    { key = "other", label = "Other", color = { 0.50, 0.70, 0.45 } },
+    { key = "fav", label = "Favorites", pic = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:12|t " },
+    { key = "gear", label = "Gear" },
+    { key = "cons", label = "Consumables" },
+    { key = "mats", label = "Materials" },
+    { key = "other", label = "Other" },
 }
 local function KeepGroup(e)
     if e.fav then return "fav" end               -- the ones you starred, first
@@ -1793,6 +2031,19 @@ local function SortItems(list)
     end)
 end
 
+-- where a header's title and number end
+function ns.TitleEnd(h)
+    local n = h.count:GetStringWidth() or 0
+    return 26 + (h.label:GetStringWidth() or 0) + (n > 0 and 8 + n or 0)
+end
+
+-- the footer's short hint: until you have done it three times, and only where there is room for it
+function ns.HintOn(w)
+    if BagsQoLDB and (tonumber(BagsQoLDB.dropsDone) or 0) >= 3 then return false end
+    local rest = PAD * 2 + 32 + (w.isBank and 16 or 0)
+    return (w.f:GetWidth() or 0) >= (w.money:GetStringWidth() or 0) + (w.hint:GetStringWidth() or 0) + rest
+end
+
 local function LayoutWindow(w)
     local search, content = w.search, w.content
     local text = (search:GetText() or ""):lower()
@@ -1813,33 +2064,10 @@ local function LayoutWindow(w)
     -- A button is never hidden and shown again: that would rebuild the tooltip under the mouse.
     local placed = {}
 
-    -- returns true when the section is closed
-    local function Header(label, color, valueText, key)
-        usedHeaders = usedHeaders + 1
-        local h = GetHeader(w, usedHeaders)
-        local closed = key and db.collapsed[key] or false
-        h.key = key
-        h.tipFn = nil
-        h.toggleH:SetVertexColor(color[1], color[2], color[3], 0.9)
-        h.toggleV:SetVertexColor(color[1], color[2], color[3], 0.9)
-        h.toggleV:SetShown(closed)
-        h:ClearAllPoints()
-        h:SetPoint("TOPLEFT", xoff, -y)
-        h:SetWidth(width)
-        h.bar:SetVertexColor(color[1], color[2], color[3])
-        h.label:SetText(label)
-        h.label:SetTextColor(color[1], color[2], color[3])
-        h.value:SetText(valueText or "")
-        h.value:SetAlpha(1) -- (hidden under "Drop here")
-        h.rule:SetVertexColor(color[1], color[2], color[3], 0.25)
-        h:Show()
-        y = y + SECTION
-        return closed
-    end
-
-    local dHeader -- the Disenchant section's header (bags window): the Disenchant next button sits on it
+    local STEP = SIZE + GAP
     local ghostCount = 0
-    local function Grid(list)
+    -- the items in a grid: from column "first", "across" in a row, starting at "top". Returns how tall it is.
+    local function Grid(list, top, first, across)
         for i, e in ipairs(list) do
             local b
             if e.ghost then
@@ -1848,20 +2076,88 @@ local function LayoutWindow(w)
             else
                 b = GetButton(e.bag, e.slot)
             end
-            local col = (i - 1) % cols
-            local row = math.floor((i - 1) / cols)
+            local col = first + (i - 1) % across
+            local line = math.floor((i - 1) / across)
             b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", content, "TOPLEFT", xoff + col * (SIZE + GAP), -(y + row * (SIZE + GAP)))
+            b:SetPoint("TOPLEFT", content, "TOPLEFT", xoff + col * STEP, -(top + line * STEP))
             if e.ghost then UpdateGhost(b, e) else UpdateButton(b, e) end
             b:SetAlpha(Matches(e, text) and 1 or 0.25)
             if not b:IsShown() then b:Show() end
             placed[b] = true
         end
-        if #list > 0 then
-            y = y + math.ceil(#list / cols) * (SIZE + GAP) + 6
-        end
+        return #list > 0 and math.ceil(#list / across) * STEP + 6 or 0
     end
 
+    -- Sections go down the window in their order. Those with one row of items wait here and share a line while
+    -- they fit, with an empty column between them (Options can turn it off); the others take the whole width.
+    local waiting = {}
+    local function Flush()
+        if #waiting == 0 then return end
+        local at, tall = 0, 0
+        for i, s in ipairs(waiting) do
+            local left = xoff + at * STEP
+            -- (the last one reaches the right edge, so the lines under the titles end together)
+            local wide = i == #waiting and xoff + width - left or s.cols * STEP - GAP
+            local h = s.header
+            h:ClearAllPoints()
+            h:SetPoint("TOPLEFT", left, -y)
+            h:SetWidth(wide)
+            -- how many are new only where there is room: it goes away as you look at them, so it takes no columns
+            ns.CountNew(h)
+            if ns.TitleEnd(h) + s.money > wide then
+                h.tight = true
+                ns.CountNew(h)
+            end
+            local down = SECTION + Grid(s.items, y + SECTION, at, #waiting > 1 and s.cols or cols)
+            if s.zone then
+                zones[#zones + 1] = { label = s.zone, top = y, bottom = y + down, left = left, width = wide, header = h }
+            end
+            tall = math.max(tall, down)
+            at = at + s.cols + 1
+        end
+        y = y + tall
+        waiting = {}
+    end
+
+    -- s: label, color, count (after the title), value (money, on the right), key (to close and open it), list,
+    -- tile (what is shown while it's closed), full (always the whole width), tip = function(tooltip),
+    -- zone (the label an item gets when you drop it here). Returns its header.
+    local function Section(s)
+        usedHeaders = usedHeaders + 1
+        local h, color = GetHeader(w, usedHeaders), s.color
+        local closed = false
+        if s.key == "empty" then closed = not db.emptyOpen elseif s.key then closed = db.collapsed[s.key] or false end
+        s.header, s.items = h, closed and (s.tile or {}) or s.list or {}
+        h.key, h.tipFn, h.items, h.tight = s.key, s.tip, s.list, nil
+        h.countText = s.count
+        h.toggleH:SetVertexColor(color[1], color[2], color[3], 0.9)
+        h.toggleV:SetVertexColor(color[1], color[2], color[3], 0.9)
+        h.toggleV:SetShown(closed)
+        h.light:SetAlpha(s.key and 1 or 0)
+        h.bar:SetVertexColor(color[1], color[2], color[3])
+        h.label:SetText(s.label)
+        h.label:SetTextColor(color[1], color[2], color[3])
+        h.count:SetText(s.count or "")
+        h.value:SetText(s.value or "")
+        h.value:SetAlpha(1) -- (hidden under "Drop here")
+        h.rule:SetVertexColor(color[1], color[2], color[3], 0.25)
+        h:Show()
+        -- the columns it needs: for its items, and for its title (which starts at 26). The same closed or open,
+        -- so a title you click stays under the mouse.
+        local value = h.value:GetStringWidth() or 0
+        s.money = value > 0 and value + 10 or 0
+        local across = closed and s.tile and #s.tile or s.list and #s.list or 0
+        s.cols = math.max(across, math.ceil((ns.TitleEnd(h) + s.money + GAP) / STEP))
+        local small = not (db.noBeside or s.full) and across > 0 and s.cols <= cols
+        local used = 0
+        for _, o in ipairs(waiting) do used = used + o.cols + 1 end
+        if not small or used + s.cols > cols then Flush() end
+        waiting[#waiting + 1] = s
+        if not small then Flush() end
+        return h
+    end
+
+    local dHeader -- the Disenchant section's header (bags window): the Disenchant next button sits on it
     local shown = w.isBank and bankEntries or (viewKey and altEntries or entries)
     if w.emptyNote then
         local note
@@ -1882,8 +2178,9 @@ local function LayoutWindow(w)
         w.emptyNote:SetShown(note ~= nil)
     end
 
+    for _, e in ipairs(shown) do e.freeCount = nil end
     if db.view == "plain" then
-        Grid(shown)
+        y = Grid(shown, 0, 0, cols)
     else
         local groups, empty, special = {}, {}, {}
         for _, k in ipairs(ns.ORDER) do groups[k] = {} end
@@ -1899,21 +2196,14 @@ local function LayoutWindow(w)
         end
         -- before the first scan nearly everything is Keep: say why, at the top (it goes with the first scan)
         if ns.HasPrices and not ns.HasPrices() then
-            Header("Scan the auction house to sort by price", { 0.6, 0.6, 0.6 }, cols >= 8 and "Bags QoL: Scan" or "")
+            Section({ label = "Scan the auction house to sort by price", color = { 0.6, 0.6, 0.6 },
+                value = cols >= 10 and "Bags QoL: Scan" or "", full = true })
         end
         for _, k in ipairs(ns.ORDER) do
             local list = groups[k]
             if #list > 0 then
                 SortItems(list)
                 local v = ns.VERDICT[k]
-                local total = 0
-                for _, e in ipairs(list) do total = total + (e.value or 0) end
-                local valueText = ("%d item%s"):format(#list, #list == 1 and "" or "s")
-                if total > 0 and k == "D" then
-                    valueText = valueText .. "  ·  ~" .. ns.Money(total) -- (in materials: hover the title)
-                elseif total > 0 and k ~= "K" and k ~= "Q" then
-                    valueText = valueText .. "  ·  " .. ns.Money(total)
-                end
                 if k == "K" and not db.keepOneGroup then
                     -- Keep in groups: Gear, Consumables, Materials, Other (Options can turn it off)
                     local byGroup = {}
@@ -1925,32 +2215,27 @@ local function LayoutWindow(w)
                     for _, g in ipairs(KEEP_GROUPS) do
                         local sub = byGroup[g.key]
                         if sub then
-                            local top = y
-                            local subText = ("%d item%s"):format(#sub, #sub == 1 and "" or "s")
                             -- materials: what they are worth, and hovering the title lists them
                             local worth = g.key == "mats" and ns.GoodsWorth(sub) or 0
-                            if worth > 0 then subText = subText .. "  ·  " .. ns.Money(worth) end
-                            local closed = Header(v.label .. "  ·  " .. g.label, g.color, subText, "K_" .. g.key)
-                            if worth > 0 then
-                                w.headers[usedHeaders].tipFn = function(tt) ns.GoodsSummary(tt, sub, g.color) end
-                            end
-                            if not closed then Grid(sub) end
-                            -- (dropping an item on Favorites stars it)
-                            zones[#zones + 1] = { label = g.key == "fav" and "F" or k, top = top, bottom = y,
-                                header = w.headers[usedHeaders] }
+                            Section({ label = (g.pic or "") .. g.label, color = v.color, count = tostring(#sub),
+                                value = worth > 0 and ns.Money(worth) or "", key = "K_" .. g.key, list = sub,
+                                -- (dropping an item on Favorites stars it)
+                                zone = g.key == "fav" and "F" or k,
+                                tip = worth > 0 and function(tt) ns.GoodsSummary(tt, sub, v.color) end
+                                    or function(tt) tt:SetText("Keep: " .. g.label:lower(), v.color[1], v.color[2], v.color[3]) end })
                         end
                     end
                 else
-                    local top = y
-                    local closed = Header(v.label, v.color, valueText, k)
-                    if k == "D" then
+                    local total = 0
+                    for _, e in ipairs(list) do total = total + (e.value or 0) end
+                    -- (Disenchant: in materials, hover the title)
+                    local money = total > 0 and k ~= "K" and k ~= "Q" and (k == "D" and "~" or "") .. ns.Money(total) or ""
+                    local own = k == "D" and not w.isBank -- (room for the Disenchant next button)
+                    local h = Section({ label = v.label, color = v.color, count = tostring(#list), value = money, key = k,
+                        list = list, zone = k, full = own,
                         -- hover the title: what all of them give together
-                        local dList = list
-                        w.headers[usedHeaders].tipFn = function(tt) ns.DisenchantSummary(tt, dList) end
-                        if not w.isBank then dHeader = w.headers[usedHeaders] end
-                    end
-                    if not closed then Grid(list) end
-                    zones[#zones + 1] = { label = k, top = top, bottom = y, header = w.headers[usedHeaders] }
+                        tip = k == "D" and function(tt) ns.DisenchantSummary(tt, list) end or nil })
+                    if own then dHeader = h end
                 end
             end
         end
@@ -1969,26 +2254,28 @@ local function LayoutWindow(w)
             local list = bySpecial[bag]
             local free = 0
             for _, e in ipairs(list) do if not e.info then free = free + 1 end end
-            local family = list[1].family or 0
-            local isSoul = bit and bit.band(family, 4) ~= 0
-            local color = isSoul and { 0.60, 0.40, 0.85 } or { 0.30, 0.75, 0.70 }
             local note = ("%d free"):format(free)
             if list[1].keyring then
                 local n = #list - free
-                color, note = { 0.85, 0.72, 0.35 }, ("%d key%s"):format(n, n == 1 and "" or "s")
+                note = ("%d key%s"):format(n, n == 1 and "" or "s")
             end
             -- a bag for gathered materials: what they are worth, and hovering the title lists them
-            local worth = ns.IsGoodsBag(family) and ns.GoodsWorth(list) or 0
-            if worth > 0 then note = note .. "  ·  " .. ns.Money(worth) end
-            local closed = Header(list[1].bagName or "Special bag", color, note, "bag" .. bag)
-            if worth > 0 then
-                w.headers[usedHeaders].tipFn = function(tt) ns.GoodsSummary(tt, list) end
-            end
-            if not closed then Grid(list) end
+            local worth = ns.IsGoodsBag(list[1].family or 0) and ns.GoodsWorth(list) or 0
+            Section({ label = list[1].bagName or "Special bag", color = { 0.62, 0.66, 0.72 }, count = note,
+                value = worth > 0 and ns.Money(worth) or "", key = "bag" .. bag, list = list,
+                tip = worth > 0 and function(tt) ns.GoodsSummary(tt, list) end or nil })
         end
+        -- the empty slots: one real slot with their number (drop things on it); a click on the title shows them all
         if #empty > 0 then
-            if not Header("Empty slots", { 0.55, 0.55, 0.55 }, ("%d free"):format(#empty), "empty") then Grid(empty) end
+            empty[1].freeCount = not db.emptyOpen and #empty or nil
+            Section({ label = "Empty", color = { 0.55, 0.55, 0.55 }, count = db.emptyOpen and tostring(#empty) or "",
+                key = "empty", list = empty, tile = { empty[1] },
+                tip = function(tt)
+                    tt:SetText(("%d empty slot%s"):format(#empty, #empty == 1 and "" or "s"), 1, 1, 1)
+                    tt:AddLine(db.emptyOpen and "Click to show them as one." or "Click to show them all.", 0.8, 0.8, 0.8)
+                end })
         end
+        Flush()
     end
 
     for i = usedHeaders + 1, #w.headers do w.headers[i]:Hide() end
@@ -2008,14 +2295,13 @@ local function LayoutWindow(w)
     w.f:SetSize(frameW, frameH)
     w.PlaceHeader()
     content:SetSize(viewW, math.max(y, 1))
-    w.hint:SetShown(frameW >= 430 and not w.actionButton:IsShown() and not (w.isBank and bankLive and atBank)
+    w.hint:SetShown(ns.HintOn(w) and not w.actionButton:IsShown() and not (w.isBank and bankLive and atBank)
         and not (w.roomButton and w.roomButton:IsShown()) and not (w.buyButton and w.buyButton:IsShown())
         and not (w.backButton and w.backButton:IsShown()))
     if not w.isBank and ns.UpdateReals then ns.UpdateReals() end
     w.UpdateScroll()
     -- (never on another character's bags: the button disenchants your own items)
     if not w.isBank and ns.PlaceDisenchant then ns.PlaceDisenchant((not viewKey) and dHeader or nil) end
-    zones.left, zones.width = xoff, width
     ns.PlaceDrops(w)
 end
 ns.LayoutWindow = LayoutWindow
@@ -2029,7 +2315,7 @@ ns.LayoutWindow = LayoutWindow
 do
     local held -- { bag, slot, id } of the item on the cursor, when it comes from your bags or bank
     -- "F": the Favorites, a place to drop on like the five labels (a star in the footer: little room there)
-    local FAV = { label = "Favorites", color = { 1.00, 0.82, 0.25 } }
+    local FAV = { label = "Favorites", color = ns.VERDICT.K.color }
     local function V(label) return label == "F" and FAV or ns.VERDICT[label] end
     local STAR = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:14|t"
 
@@ -2079,7 +2365,10 @@ do
         ClearCursor() -- (the item goes back to its slot)
         if why then
             print(("|cffd4a84bBags QoL|r: %s can't go to %s: %s."):format(link, V(label).label, why))
-        elseif label == "F" then
+            return
+        end
+        BagsQoLDB.dropsDone = math.min(3, (tonumber(BagsQoLDB.dropsDone) or 0) + 1) -- (you know how: the hint goes away)
+        if label == "F" then
             if not ns.IsFavorite(id) then ns.SetFavorite(id, true) end
         elseif label == "K" and ns.IsFavorite(id) then
             print(("|cffd4a84bBags QoL|r: %s is a favorite: it's always Keep already (Alt+click removes the star)."):format(link))
@@ -2100,7 +2389,7 @@ do
             local t = z:CreateTexture(nil, "BORDER")
             t:SetPoint(p[1])
             t:SetPoint(p[2])
-            if i <= 2 then t:SetHeight(1) else t:SetWidth(1) end
+            ns.Rule(t, i > 2)
             z.edges[i] = t
         end
         z.text = z:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -2147,28 +2436,40 @@ do
                     local z = w.drops[used]
                     if not z then
                         z = NewZone(w, w.content, 50)
-                        z.base = 0.3
-                        z.text:SetPoint("TOPRIGHT", -4, -5)
                         w.drops[used] = z
                     end
                     z.label, z.why = place.label, why[place.label]
                     z.text:SetText(z.why or "Drop here")
                     place.header.value:SetAlpha(0)
+                    -- on the right of the title; in a narrow section there is no room there: over its items
+                    z.text:SetWidth(0)
+                    local narrow = ns.TitleEnd(place.header) + (z.text:GetStringWidth() or 0) + 12 > place.width
+                    if narrow and place.bottom - place.top <= SECTION then z.text:SetText("") end -- (closed: only its colour)
+                    z.base = narrow and 0.6 or 0.3
+                    z.text:ClearAllPoints()
+                    if narrow then
+                        z.text:SetWidth(place.width)
+                        z.text:SetPoint("CENTER", 0, -SECTION / 2)
+                    else
+                        z.text:SetPoint("TOPRIGHT", -4, -5)
+                    end
                     z:ClearAllPoints()
-                    z:SetPoint("TOPLEFT", w.content, "TOPLEFT", w.dropZones.left - 2, -place.top + 1)
-                    z:SetSize(w.dropZones.width + 4, math.max(SECTION - 2, place.bottom - place.top - 4))
+                    z:SetPoint("TOPLEFT", w.content, "TOPLEFT", place.left - 2, -place.top + 1)
+                    z:SetSize(place.width + 4, math.max(SECTION - 2, place.bottom - place.top - 4))
                     z:Show()
                     Paint(z, z:IsMouseOver())
                 end
             end
             local bar = w.dropBar or NewBar(w)
             w.dropBar = bar
-            local each = (w.f:GetWidth() - 2 - 8 - 4 * (#bar.zones - 1)) / #bar.zones
+            -- (the star needs little room: the names share the rest)
+            local STARS = 34
+            local each = (w.f:GetWidth() - 2 - 8 - STARS - 4 * (#bar.zones - 1)) / (#bar.zones - 1)
             for i, z in ipairs(bar.zones) do
                 z.why = why[z.label]
                 z:ClearAllPoints()
-                z:SetPoint("LEFT", 4 + (i - 1) * (each + 4), 0)
-                z:SetSize(each, FOOTER - 10)
+                z:SetPoint("LEFT", i == 1 and 4 or 4 + STARS + 4 + (i - 2) * (each + 4), 0)
+                z:SetSize(i == 1 and STARS or each, FOOTER - 10)
                 z.text:SetText(z.label == "F" and STAR or ns.VERDICT[z.label].label)
                 Paint(z, z:IsMouseOver())
             end
@@ -2678,10 +2979,10 @@ local function UpdateBagFooter()
         w.subtitle:SetText(ViewName() .. ARROW)
         charButton:SetWidth(math.max(40, (w.subtitle:GetStringWidth() or 0) + 4))
         if copy then
-            local free, total = FreeCount(altEntries)
-            w.subtitle:SetText(("%s%s  ·  %d / %d free"):format(ViewName(), ARROW, free, total))
+            w.SetFree(FreeCount(altEntries))
         else
             w.subtitle:SetText(("%s%s  ·  not saved yet"):format(ViewName(), ARROW))
+            w.SetFree(nil)
         end
         charButton:Show()
         if w.sortButton then
@@ -2710,15 +3011,14 @@ local function UpdateBagFooter()
     local free, total = FreeCount(entries)
     -- red when full, orange at the Make Room limit
     local at = RoomAt()
-    local color = (free == 0 and "|cffff4040") or (at > 0 and free <= at and "|cffff9933") or nil
     -- the arrow after your name opens the list of your characters (when Bags QoL knows others)
     local others = #CharList() > 1
     -- the clickable part is the name and its arrow only
     w.subtitle:SetText((UnitName("player") or "") .. ARROW)
     charButton:SetWidth(math.max(40, (w.subtitle:GetStringWidth() or 0) + 4))
     charButton:SetShown(others)
-    w.subtitle:SetText(("%s%s  ·  %s%d / %d free%s"):format(UnitName("player"), others and ARROW or "",
-        color or "", free, total, color and "|r" or ""))
+    w.subtitle:SetText((UnitName("player") or "") .. (others and ARROW or ""))
+    w.SetFree(free, total, (free == 0 and "full") or (at > 0 and free <= at and "low") or nil)
     local list, value = SellList()
     local sell = w.actionButton
     local busy = false
@@ -2757,7 +3057,7 @@ local function UpdateBagFooter()
     else
         roomButton:Hide()
     end
-    w.hint:SetShown(not busy and f:GetWidth() >= 430)
+    w.hint:SetShown(not busy and ns.HintOn(w))
     ns.UpdateReals()
 end
 
@@ -2771,9 +3071,8 @@ local PickupBag = (C and C.PickupBagFromSlot) or _G.PickupBagFromSlot
 local PutInBag = (C and C.PutItemInBag) or _G.PutItemInBag
 
 local stripButton = FlatButton(bankWin.f, "Bags", 46)
-stripButton:SetPoint("RIGHT", bankWin.sortButton or bankWin.viewButton, "LEFT", -4, 0)
+stripButton:SetPoint("RIGHT", bankWin.sortButton or bankWin.viewButton, "LEFT", -10, 0)
 MakeIconButton(stripButton, "Bank bags", "Interface\\Icons\\INV_Misc_Bag_10")
-table.insert(bankWin.headerButtons, stripButton)
 stripButton.tip = "Show the bags in your bank's bag slots, to swap them for bigger ones."
 
 local stripSlots = {}
@@ -3097,6 +3396,11 @@ function ns.PlaceDisenchant(header)
     -- left of its value text
     deButton:SetPoint("RIGHT", header, "RIGHT", -(math.ceil(header.value:GetStringWidth() or 0) + 8), 0)
     deButton:SetFrameLevel(header:GetFrameLevel() + 2)
+    -- no room for everything: the number of new ones goes
+    if ns.TitleEnd(header) + deButton:GetWidth() + (header.value:GetStringWidth() or 0) + 24 > header:GetWidth() then
+        header.tight = true
+        ns.CountNew(header)
+    end
     deButton:Show()
 end
 
@@ -3153,12 +3457,13 @@ local function UpdateBankFooter()
     local free, total = FreeCount(bankEntries)
     local saved = SavedBank()
     if bankLive then
-        w.subtitle:SetText(("%s  ·  %d / %d free"):format(UnitName("player"), free, total))
+        w.subtitle:SetText(UnitName("player") or "")
     elseif saved then
-        w.subtitle:SetText(("%s  ·  seen %s, %d / %d free"):format(atBank and UnitName("player") or ViewName(), Ago(saved.t), free, total))
+        w.subtitle:SetText(("%s  ·  seen %s"):format(atBank and UnitName("player") or ViewName(), Ago(saved.t)))
     else
         w.subtitle:SetText(("%s  ·  not seen yet"):format(atBank and UnitName("player") or ViewName()))
     end
+    if bankLive or saved then w.SetFree(free, total, free == 0 and "full" or nil) else w.SetFree(nil) end
     w.UpdateViewButton()
     if w.sortButton then
         -- away from the banker the game can't sort the bank: the button stays, greyed, and says why
@@ -3186,7 +3491,7 @@ local function UpdateBankFooter()
         w.hint:Hide()
     else
         buy:Hide()
-        w.hint:SetShown(w.f:GetWidth() >= 430 and not depositButton:IsShown())
+        w.hint:SetShown(ns.HintOn(w) and not depositButton:IsShown())
     end
 end
 
@@ -3319,7 +3624,7 @@ end
 -- Always about you, also while the other windows show another character.
 ---------------------------------------------------------------------------
 do
-    local W, PADO, ICON_S, MAX_ICONS, MAX_GOOD = 300, 12, 28, 16, 5
+    local W, PADO, ICON_S, MAX_ICONS, MAX_GOOD = 320, 12, 28, 16, 5
     local GREY, WHITE, GOLD, GREEN = { 0.6, 0.6, 0.6 }, { 0.9, 0.9, 0.9 }, { 1, 0.82, 0.25 }, { 0.35, 0.85, 0.45 }
     local ov
     local heads, rows, icons = {}, {}, {}
@@ -3339,17 +3644,10 @@ do
         -- opened together with the bags, it closes with them
         f:HookScript("OnShow", function() if ov:IsShown() then ov.zWithBags = true end end)
         hooksecurefunc(f, "Hide", function() if ov.zWithBags then ov:Hide() end end)
-        local title = ov:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        title:SetPoint("TOPLEFT", PADO, -10)
-        title:SetText("Overview")
-        ns.PaintText(title, "title")
+        local title = ns.PanelHeader(ov, "Overview", function() ov:Hide() end)
         ov.who = ov:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         ov.who:SetPoint("LEFT", title, "RIGHT", 8, -1)
         ov.who:SetTextColor(0.75, 0.75, 0.75)
-        local close = CreateFrame("Button", nil, ov, "UIPanelCloseButton")
-        close:SetSize(24, 24)
-        close:SetPoint("TOPRIGHT", -4, -5)
-        close:SetScript("OnClick", function() ov:Hide() end)
         ov:SetScript("OnShow", function()
             SetActive(ns.overviewButton, true)
             ov.zWithBags = f:IsShown()
@@ -3364,10 +3662,10 @@ do
         usedHeads = usedHeads + 1
         local h = heads[usedHeads]
         if not h then
-            h = { text = ov:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), line = ov:CreateTexture(nil, "ARTWORK") }
+            h = { text = ov:CreateFontString(nil, "OVERLAY", "GameFontNormal"), line = ov:CreateTexture(nil, "ARTWORK") }
             ns.PaintText(h.text, "title")
-            h.line:SetHeight(1)
             h.line:SetTexture("Interface\\Buttons\\WHITE8X8")
+            ns.Rule(h.line)
             ns.PaintTexture(h.line, "border", 0.6)
             h.line:SetPoint("LEFT", h.text, "RIGHT", 8, 0)
             h.line:SetPoint("RIGHT", ov, "RIGHT", -PADO, 0)
@@ -3378,11 +3676,11 @@ do
         h.text:SetPoint("TOPLEFT", PADO, -y)
         h.text:SetText(text)
         h.text:Show() h.line:Show()
-        y = y + 18
+        y = y + 20
     end
 
-    -- tip: a function(tooltip) that fills the tooltip shown when you hover the row (or nil)
-    local function Row(left, right, lc, rc, indent, height, tip)
+    -- tip: a function(tooltip) that fills the tooltip shown when you hover the row (or nil); big: a larger text
+    local function Row(left, right, lc, rc, indent, height, tip, big)
         usedRows = usedRows + 1
         local r = rows[usedRows]
         if not r then
@@ -3395,6 +3693,8 @@ do
         end
         height = height or 16
         lc, rc = lc or WHITE, rc or WHITE
+        r.left:SetFontObject(big and GameFontNormal or GameFontHighlightSmall)
+        r.right:SetFontObject(big and GameFontNormalLarge or GameFontHighlightSmall)
         r.right:ClearAllPoints()
         r.right:SetPoint("RIGHT", ov, "TOPRIGHT", -PADO, -(y + height / 2))
         r.right:SetText(right or "")
@@ -3409,6 +3709,10 @@ do
             if not r.hit then
                 r.hit = CreateFrame("Frame", nil, ov)
                 r.hit:EnableMouse(true)
+                local light = r.hit:CreateTexture(nil, "HIGHLIGHT")
+                light:SetPoint("TOPLEFT", -4, 0)
+                light:SetPoint("BOTTOMRIGHT", 4, 0)
+                light:SetColorTexture(1, 1, 1, 0.06)
                 r.hit:SetScript("OnEnter", function(self)
                     if not self.zTip then return end
                     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -3436,6 +3740,8 @@ do
         end
         y = y + height
     end
+
+    ns.OverviewRow = Row -- (Worth collects its rows in a function of the same name)
 
     -- an item's picture, with its normal tooltip (nothing happens on a click)
     local function Icon(e, x, size)
@@ -3494,6 +3800,9 @@ do
     local function Worth(bank, saved)
         Head("Worth")
         local total = GetMoney()
+        -- the answer first: the rows wait until the total is known
+        local later = {}
+        local function Row(...) later[#later + 1] = { n = select("#", ...), ... } end
         Row("Your gold", ns.Money(total))
         -- your other characters on this server: their gold as it was when you last played them
         local inv, chars = BagsQoLDB and BagsQoLDB.inv, BagsQoLDB and BagsQoLDB.chars
@@ -3519,7 +3828,7 @@ do
         end
         for _, v in ipairs({ { "A", "To auction " }, { "D", "To disenchant " }, { "S", "To sell " } }) do
             local n, value = Sum(entries, v[1])
-            if n > 0 or v[1] ~= "D" then
+            if n > 0 then
                 Row(v[2] .. Items(n), ns.Money(value), ns.VERDICT[v[1]].color)
                 total = total + value
             end
@@ -3532,7 +3841,9 @@ do
         else
             Row("Your bank: visit a banker once", "", GREY)
         end
-        Row("Total (estimate)", ns.Money(total), GOLD, GOLD, 0, 20)
+        ns.OverviewRow("Total (estimate)", ns.Money(total), GOLD, GOLD, 0, 24, nil, true)
+        for _, r in ipairs(later) do ns.OverviewRow(unpack(r, 1, r.n)) end
+        Row = ns.OverviewRow
         if not ns.HasPrices() then Row("Scan the auction house to see auction values.", "", GREY) end
     end
 
@@ -3615,9 +3926,19 @@ do
         Line("reward", "Reward of a quest (a key, a tool)")
         Line("forever", "WoW Forever items")
         Line("unknown", "No quest uses it")
-        if sell > 0 then Row("Can sell: no known quest needs them " .. Items(sell), ns.Money(sellValue), nil, GREEN) end
+        local function Why(title, text)
+            return function(tt)
+                tt:AddLine(title)
+                tt:AddLine(text, 0.8, 0.8, 0.8, true)
+            end
+        end
+        if sell > 0 then
+            Row(("Can sell |cff999999(%d)|r"):format(sell), ns.Money(sellValue), nil, GREEN, nil, nil,
+                Why("Can sell", "No known quest needs them any more, and someone pays for them."))
+        end
         if #over > 0 then
-            Row("Can destroy: no quest needs them", #over, nil, GREEN)
+            Row(("Can destroy |cff999999(%d)|r"):format(#over), "", nil, nil, nil, nil,
+                Why("Can destroy", "No quest needs them any more, and nobody pays for them."))
             y = y + 2
             local cols = math.floor((W - PADO * 2 + 4) / (ICON_S + 4))
             local shown = math.min(#over, MAX_ICONS)
@@ -3676,7 +3997,7 @@ do
 
     function ns.UpdateOverview()
         if not (ov and ov:IsShown()) then return end
-        usedHeads, usedRows, usedIcons, y = 0, 0, 0, 30
+        usedHeads, usedRows, usedIcons, y = 0, 0, 0, 34
         ov.who:SetText(UnitName("player") or "")
         -- your bank as it was saved (at the banker it's saved again at every change)
         local bank = {}
@@ -3706,7 +4027,7 @@ end
 -- Beside the bags like the Overview, so you see every change right away; it closes with the bags.
 ---------------------------------------------------------------------------
 do
-    local W, PADA, ROW_H = 230, 12, 22
+    local W, PADA, ROW_H = 280, 12, 22
     local ap
     local rows, swatches = {}, {}
 
@@ -3736,7 +4057,7 @@ do
     end
 
     local function Head(text, y)
-        local h = ap:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        local h = ap:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         h:SetPoint("TOPLEFT", PADA, -y)
         h:SetText(text)
         ns.PaintText(h, "title")
@@ -3763,22 +4084,15 @@ do
         ap:EnableMouse(true)
         ns.PaintPanel(ap)
         tinsert(UISpecialFrames, "BagsQoLAppearanceFrame")
+        ns.PanelHeader(ap, "Appearance", function() ap:Hide() end, PADA + 28)
         local back = FlatButton(ap, "<", 20)
-        back:SetPoint("TOPLEFT", PADA, -8)
+        back:SetPoint("TOPLEFT", PADA, -6)
         back.tip = "Back to Options."
         back:SetScript("OnClick", function() ns.ToggleOptions() end)
-        local title = ap:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        title:SetPoint("LEFT", back, "RIGHT", 8, 0)
-        title:SetText("Appearance")
-        ns.PaintText(title, "title")
-        local close = CreateFrame("Button", nil, ap, "UIPanelCloseButton")
-        close:SetSize(24, 24)
-        close:SetPoint("TOPRIGHT", -4, -5)
-        close:SetScript("OnClick", function() ap:Hide() end)
 
-        local y = 38
+        local y = 42
         Head("Theme", y)
-        y = y + 16
+        y = y + 18
         for i, t in ipairs(ns.THEMES) do
             local row = FlatButton(ap, t.name, W - PADA * 2)
             row.plain = true
@@ -3801,7 +4115,7 @@ do
 
         y = y + 10
         Head("Your own colors", y)
-        y = y + 16
+        y = y + 18
         for _, o in ipairs({
             { "bg", "Background", "Choose the background color. Bright colors are darkened, so the text stays readable. Press Okay to keep it: a click outside the color window undoes it." },
             { "ac", "Borders and titles", "Choose the color of borders and titles. Section colors stay the same. Press Okay to keep it: a click outside the color window undoes it." },
@@ -3934,7 +4248,7 @@ do
         local line = Tex(win, "BORDER")
         line:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
         line:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
-        line:SetHeight(1)
+        ns.Rule(line)
         ns.PaintTexture(line, "border", 0.6)
         local bag = Icon(win, ICON_N, "INV_Misc_Bag_08")
         bag:SetPoint("TOPLEFT", PADN, -11)
@@ -4453,7 +4767,7 @@ local function AddVerdictLines(tooltip)
     elseif not sold and price and ns.SalesPending and ns.SalesPending(id) and ns.FullTip(tooltip) then
         tooltip:AddLine("Sold or expired: scan again later to compare.", 0.5, 0.5, 0.5)
     end
-    -- does it really sell? (the dot on the icon)
+    -- does it really sell? (the bars on the icon)
     local liq = id and ns.Liquidity and ns.Liquidity(id)
     if liq then
         local lc = LIQ_COLOR[liq.level]
@@ -5309,7 +5623,7 @@ function ns.SetupMail()
     local parent = SendMailFrame
     if ns.mailPanel or not (parent and MailFrame and SendMailNameEditBox and PickupSlot
         and ClickSendMailItemButton and HasSendMailItem) then return end
-    local W, PADM, LINES = 250, 10, 5
+    local W, PADM, LINES = 280, 12, 5
     local MAX = ATTACHMENTS_MAX_SEND or 12
     local p = CreateFrame("Frame", "BagsQoLMailPanel", parent, BackdropTemplateMixin and "BackdropTemplate")
     ns.mailPanel = p
@@ -5318,12 +5632,9 @@ function ns.SetupMail()
     p:SetClampedToScreen(true)
     p:EnableMouse(true)
     ns.PaintPanel(p)
-    local title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", PADM, -PADM)
-    title:SetText("Bags QoL: mail")
-    ns.PaintText(title, "title")
+    ns.PanelHeader(p, "Mail to your characters")
     local sub = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
+    sub:SetPoint("TOPLEFT", PADM, -40)
     sub:SetText("What your other characters can use")
     sub:SetTextColor(0.6, 0.6, 0.6)
     local note = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -5523,7 +5834,7 @@ function ns.SetupMail()
         line:SetTexture("Interface\\Buttons\\WHITE8X8")
         line:SetPoint("TOPLEFT")
         line:SetPoint("TOPRIGHT")
-        line:SetHeight(1)
+        ns.Rule(line)
         ns.PaintTexture(line, "border", 0.5)
         rows[i] = row
         return row
@@ -5534,7 +5845,7 @@ function ns.SetupMail()
         local list = Recipients()
         -- (the note stays to be read, also when everything went)
         if #list == 0 and not job and (note:GetText() or "") == "" then p:Hide() return end
-        local y = -44
+        local y = -58
         for i, r in ipairs(list) do
             local row = Row(i)
             row.name:SetText(r.name)

@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- A new look:
+  - Small sections share a line, so there is less to scroll ("Small sections side by side" in the options).
+  - Empty slots show as one slot with their number. Click the title to see them all.
+  - Icons are easier to read: the item level is white, BoE is at the top left, and three small bars tell how fast an item sells (they replace the dot).
+  - New items glow in the colour of their quality, pulse three times and then stay softly lit; each section says how many are new.
+  - Section titles have the number of items next to the name and only money on the right. All Keep groups are green.
+  - A tidier header, with your free slots in white and a thin bar for how full your bags are. Titles are easier to read in every theme.
+  - Options, Appearance, Overview and the mail panel have the same header. The Overview starts with the total.
+  - Borders are one pixel thin at every UI scale.
 - Keep · Materials shows what your materials are worth, in the bags, the bank and your other characters' bags. Hover the title for the list.
 - Materials a quest in your log asks for are kept also when it is one of WoW Forever's own quests: before, they could go to Sell.
 - Green materials and consumables without a known auction price are left out of Sell all, as gear and recipes already were.
