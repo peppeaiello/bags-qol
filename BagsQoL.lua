@@ -1349,6 +1349,7 @@ local entries = {}  -- the bags
 local pending = {}  -- itemID -> true: its data is still loading
 local tries = {}    -- itemID -> how many times we waited for it (some items never load)
 local MAX_TRIES = 3
+ns.late = {}        -- itemID -> how many times its data came and it still couldn't be read
 
 -- gives an entry its label, reason and value
 -- isQuest: the game marks it as a quest item; questID: the quest it starts (a letter, a head...)
@@ -1363,6 +1364,8 @@ local function Judge(e, info, isQuest, questID, otherChar)
     e.upgrade = not otherChar and verdict == "K" and type(reason) == "string"
         and reason:find("^Higher item level than what you wear") and "now" or nil
     -- (already waiting for it: the same refresh can meet an item more than once)
+    -- (its data can come after we stopped waiting: noted, so the bags are still refreshed then)
+    ns.late[info.itemID] = loading and (ns.late[info.itemID] or 0) or nil
     if loading and not pending[info.itemID] and (tries[info.itemID] or 0) < MAX_TRIES then
         pending[info.itemID] = true
         tries[info.itemID] = (tries[info.itemID] or 0) + 1
@@ -1669,6 +1672,9 @@ local function SaveBagsCopy(force)
         end
     end
     me.bagsCopy = { t = time(), bags = bags, slots = slots }
+    -- the counts for the tooltips of your other characters go with it
+    me.bags, me.t = {}, time()
+    for _, s in ipairs(slots) do me.bags[s.id] = (me.bags[s.id] or 0) + (s.count or 1) end
     -- how your other characters judge these items: your level and gear, and the labels you chose
     ns.SaveWorn(me)
     me.manual = db.manual
@@ -2298,7 +2304,8 @@ roomButton:SetScript("OnClick", function()
     local e = RoomList()[1]
     if not (e and PickupSlot) then return end
     local cur = SlotInfo(e.bag, e.slot)
-    if not (cur and cur.itemID == e.info.itemID and not cur.isLocked) then
+    if not (cur and cur.itemID == e.info.itemID and not cur.isLocked
+        and (not e.stackKey or ns.StackKey(e.bag, e.slot) == e.stackKey)) then
         if ns.Refresh then ns.Refresh() end -- the bags changed: look again
         return
     end
@@ -2423,17 +2430,28 @@ if BuybackItem then
         local link = buySnap[i] or (GetBuybackItemLink and GetBuybackItemLink(i))
         local id = LinkID(link)
         if not id then return end
-        -- bought back by hand: it no longer belongs to the last sale that Buy back would undo
-        if lastBatch[id] then
-            lastBatch[id] = lastBatch[id] - 1
-            if lastBatch[id] <= 0 then lastBatch[id] = nil end
+        -- only once it is really back in your bags: the game may refuse (bags full, not enough money)
+        local Count = (C_Item and C_Item.GetItemCount) or GetItemCount
+        local before, tries = Count(id) or 0, 0
+        local function Check()
+            if (Count(id) or 0) <= before then
+                tries = tries + 1
+                if tries < 15 then C_Timer.After(0.2, Check) end
+                return
+            end
+            -- bought back by hand: it no longer belongs to the last sale that Buy back would undo
+            if lastBatch[id] then
+                lastBatch[id] = lastBatch[id] - 1
+                if lastBatch[id] <= 0 then lastBatch[id] = nil end
+            end
+            if soldByUs[id] and db then
+                soldByUs[id] = nil
+                db.manual[id] = "K"
+                print(("|cffd4a84bBags QoL|r: you bought back %s: it's now always Keep (Alt+click: automatic again)."):format(link))
+            end
+            if ns.Refresh then ns.Refresh() end
         end
-        if soldByUs[id] and db then
-            soldByUs[id] = nil
-            db.manual[id] = "K"
-            print(("|cffd4a84bBags QoL|r: you bought back %s: it's now always Keep (Alt+click: automatic again)."):format(link))
-        end
-        if ns.Refresh then C_Timer.After(0.3, function() ns.Refresh() end) end
+        C_Timer.After(0.2, Check)
     end)
 end
 
@@ -2466,6 +2484,26 @@ local function CharList()
     return out
 end
 
+-- a character you deleted or renamed: its bags, bank, gold and professions no longer count
+StaticPopupDialogs["BAGSQOL_FORGET"] = {
+    text = "Forget %s?\nIts saved bags, bank, gold and professions are removed from Bags QoL. If you still play it, log in with it to save them again.",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function(_, key)
+        if not key or key == BankKey() or not BagsQoLDB then return end
+        for _, where in ipairs({ "inv", "banks", "chars" }) do
+            if BagsQoLDB[where] then BagsQoLDB[where][key] = nil end
+        end
+        ns.ForgetContext()
+        if viewKey == key and ns.SetView then ns.SetView(nil) end
+        if ns.Refresh then ns.Refresh(true) end
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
 local charButton = CreateFrame("Button", nil, f)
 charButton:SetPoint("TOPLEFT", bagWin.subtitle, "TOPLEFT", -2, 2)
 charButton:SetSize(120, 16)
@@ -2495,7 +2533,14 @@ local function OpenCharMenu()
             row.text:SetPoint("LEFT", 8, 0)
             row:SetPoint("TOPLEFT", PADM, -PADM - (i - 1) * ROW_H)
             row:SetPoint("RIGHT", charMenu, "RIGHT", -PADM, 0)
-            row:SetScript("OnClick", function(self)
+            row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            row:SetScript("OnClick", function(self, button)
+                if button == "RightButton" then
+                    if not self.zKey then return end -- (not the one you are playing)
+                    charMenu:Hide()
+                    StaticPopup_Show("BAGSQOL_FORGET", self.zName, nil, self.zKey)
+                    return
+                end
                 charMenu:Hide()
                 if ns.SetView then ns.SetView(self.zKey) end
             end)
@@ -2507,9 +2552,10 @@ local function OpenCharMenu()
         local cc = c.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.class]
         row.text:SetText(name)
         row.zKey = (not c.me) and c.key or nil
+        row.zName = name
         row.tip = c.me and "Back to your own bags."
             or (c.saved and ("Bags saved " .. Ago(c.saved) .. ". Read-only.")
-            or "Bags not saved yet: log in with this character once.")
+            or "Bags not saved yet: log in with this character once.") .. " Right-click: forget it (a character you deleted)."
         SetActive(row, (viewKey == c.key) or (c.me and not viewKey))
         -- (after SetActive, which sets its own text colour): the class colour
         if cc then row.text:SetTextColor(cc.r, cc.g, cc.b) else row.text:SetTextColor(0.9, 0.9, 0.9) end
@@ -3034,12 +3080,13 @@ function ns.PlaceDisenchant(header)
     local e = header and KnowsDisenchant() and NextToDisenchant()
     local name = e and DisenchantName()
     if not (e and name) then
-        deButton.zBag, deButton.zSlot, deButton.zItem = nil, nil, nil
+        deButton.zBag, deButton.zSlot, deButton.zItem, deButton.zKey = nil, nil, nil, nil
         deButton:SetAttribute("spell", nil)
         deButton:Hide()
         return
     end
     deButton.zBag, deButton.zSlot, deButton.zItem = e.bag, e.slot, e.info.itemID
+    deButton.zKey = e.stackKey -- (the very same stack: another copy may be a version you keep)
     if deButton:GetParent() ~= bagWin.content then deButton:SetParent(bagWin.content) end
     deButton:SetAttribute("type", "spell")
     deButton:SetAttribute("spell", name)
@@ -3065,7 +3112,8 @@ deButton:HookScript("PreClick", function(self, _, down)
     if (down and true or false) ~= onDown then return end
     local s = self.zBag and SlotInfo(self.zBag, self.zSlot)
     -- the bags changed since the button was placed (sorted, moved): no click on what is there now
-    if not InCombatLockdown() and (not s or s.itemID ~= self.zItem) then
+    if not InCombatLockdown() and (not s or s.itemID ~= self.zItem
+        or (self.zKey and ns.StackKey(self.zBag, self.zSlot) ~= self.zKey)) then
         self:SetAttribute("type", nil)
         tried = nil
         if ns.Refresh then C_Timer.After(0.3, ns.Refresh) end
@@ -4133,7 +4181,9 @@ end
 -- Sells one bag slot, only if it still holds the item we listed (bags can change in between)
 local function SellIfSame(e)
     local cur = SlotInfo(e.bag, e.slot)
-    if cur and e.info and cur.itemID == e.info.itemID and not cur.isLocked then
+    -- (the very same stack: another copy may be a version you keep)
+    if cur and e.info and cur.itemID == e.info.itemID and not cur.isLocked
+        and (not e.stackKey or ns.StackKey(e.bag, e.slot) == e.stackKey) then
         UseSlot(e.bag, e.slot)
         NoteSold(cur.itemID)
         return true
@@ -4887,7 +4937,12 @@ bankWin.f:HookScript("OnHide", function(self)
 end)
 
 hooksecurefunc("OpenAllBags", ShowBags)
-hooksecurefunc("CloseAllBags", function() if not closing then HideBags() end end)
+-- (frame: the window that asks, a merchant or the bank. The game closes nothing when the bags were already open
+-- before that window: then ours stay open too)
+hooksecurefunc("CloseAllBags", function(frame)
+    if closing or (frame and IsAnyBagOpen and IsAnyBagOpen()) then return end
+    HideBags()
+end)
 hooksecurefunc("ToggleAllBags", ToggleBags)
 hooksecurefunc("ToggleBackpack", ToggleBags)
 if OpenBackpack then hooksecurefunc("OpenBackpack", ShowBags) end
@@ -5091,6 +5146,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         -- only for items in our bags that were still loading
         if arg1 and pending[arg1] then
             pending[arg1] = nil
+            QueueRefresh()
+        elseif arg1 and arg2 and (ns.late[arg1] or 5) < 5 then
+            ns.late[arg1] = ns.late[arg1] + 1
             QueueRefresh()
         end
     elseif event == "BAG_UPDATE_COOLDOWN" then
@@ -5350,7 +5408,9 @@ function ns.SetupMail()
         local ok, copper = pcall(MoneyInputFrame_GetCopper, SendMailMoney)
         if not ok or (copper or 0) > 0 then return "money" end
         if SendMailCODButton and SendMailCODButton:GetChecked() then return "C.O.D." end
-        if MailEditBox and MailEditBox.GetInputText and (MailEditBox:GetInputText() or "") ~= "" then return "a message" end
+        if SendMailBodyEditBox and SendMailBodyEditBox.GetText then
+            if (SendMailBodyEditBox:GetText() or "") ~= "" then return "a message" end
+        elseif MailEditBox and MailEditBox.GetInputText and (MailEditBox:GetInputText() or "") ~= "" then return "a message" end
     end
 
     local Update

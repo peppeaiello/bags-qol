@@ -429,12 +429,13 @@ end
 function ns.SoldOrExpired(itemID)
     local w = SalesBook()[itemID]
     if not w or not w.log or #w.log == 0 then return nil end
-    local gone, first = 0, nil
+    -- (only the time between two scans that were compared: not the days without scans)
+    local gone, covered = 0, 0
     for _, r in ipairs(w.log) do
-        gone = gone + r.n
-        if not first or r.from < first then first = r.from end
+        gone = gone + (r.n or 0)
+        covered = covered + math.max(0, (r.t or 0) - (r.from or 0))
     end
-    return { gone = gone, days = math.max(0, (time() - first) / 86400), scans = #w.log }
+    return { gone = gone, days = covered / 86400, scans = #w.log }
 end
 
 -- The average of the price on the days before the latest scan's (every day counts the same):
@@ -487,9 +488,12 @@ function ns.PriceTrend(itemID)
     if w.log then
         local gone, now = 0, time()
         for _, r in ipairs(w.log) do
-            if now - r.t <= 24 * 3600 then gone = gone + r.n end
+            -- (two scans can be up to 48 hours apart: only the share of that time inside the last 24 hours)
+            local span = (r.t or 0) - (r.from or 0)
+            local inside = math.min(span, (r.t or 0) - (now - 24 * 3600))
+            if span > 0 and inside > 0 then gone = gone + (r.n or 0) * inside / span end
         end
-        out.gone24 = gone
+        out.gone24 = math.floor(gone + 0.5)
     end
     if #out.windows == 0 and not out.listedFrom then return nil end
     return out
@@ -615,6 +619,10 @@ local function Finish(found, rows, snaps, watch)
     -- the whole list's length stays the one to compare with)
     local shrunk = sameShort and rows < SHORT * (book.lastRows or 0)
     local short = rows > 0 and rows < SHORT * (book.lastRows or 0) and not sameShort
+    -- many rows came back empty (the window closed while reading): the prices found may not be the lowest, so as
+    -- with a cut list they only fill in for items that have none (until a whole scan was read they count: there is nothing better)
+    local holes = book.lastRows and not short and scan and (scan.missed or 0) > rows * 0.05
+    if holes then short = true end
     for id, e in pairs(found) do
         -- auctions are missing, or the game didn't give all the links: there may be more of each version
         -- (true: anything may be missing; a number: that many of its auctions came without a link)
@@ -680,7 +688,10 @@ local function Finish(found, rows, snaps, watch)
     -- nothing at all came (no rows, not one update from the game): the request most likely never counted
     local prevCall = rows == 0 and scan and not scan.lastData and scan.prevCall
     scan = nil
-    if short then
+    if holes then
+        doneText = "List cut short"
+        print("|cffd4a84bBags QoL|r: the auction house window closed before every auction was read. Your prices were kept: scan again in 15 minutes, and keep it open until it says Done.")
+    elseif short then
         doneText = "List cut short"
         print(("|cffd4a84bBags QoL|r: only %s auctions arrived, the last time there were %s. Your prices were kept: scan again in 15 minutes."):format(Num(rows), Num(book.lastRows)))
     elseif count > 0 then

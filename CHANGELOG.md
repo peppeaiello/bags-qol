@@ -2,6 +2,19 @@
 
 ## Unreleased
 - Keep · Materials shows what your materials are worth, in the bags, the bank and your other characters' bags. Hover the title for the list.
+- Materials a quest in your log asks for are kept also when it is one of WoW Forever's own quests: before, they could go to Sell.
+- Green materials and consumables without a known auction price are left out of Sell all, as gear and recipes already were.
+- An engineer's bombs, dynamite and target dummies are kept.
+- Bags you opened yourself stay open when you close a merchant or the bank.
+- The counts of your other characters in the tooltips are now saved at login and logout, together with their bags.
+- Sell all, Disenchant next and Make room check that it is the very same item, not another copy of it.
+- An item becomes "always Keep" only once the buyback has gone through.
+- Mail panel: Prepare now notices a message you already typed.
+- A recipe is kept when any of your characters can learn it, not only the first one with that profession. Soulbound recipes and materials no longer say "mail it".
+- "Sold or expired" now counts only the time your scans cover.
+- Closing the auction house in the middle of a scan no longer replaces good prices with incomplete ones.
+- Right-click a character in the character menu to forget it (one you deleted).
+- Items whose data arrives late no longer stay "Loading".
 
 ## 1.13.0
 - Shorter item tooltips: only the main lines (label, prices, whether it sells, the best choice, quests, the total of all your characters). Hold Alt for everything else. It can be turned off in the options ("Short tooltips").

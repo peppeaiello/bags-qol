@@ -109,6 +109,13 @@ local DYES = {
 local AMMO_CLASSES = { HUNTER = true, WARRIOR = true, ROGUE = true }
 -- Consumable subclasses you use yourself: 1 potion, 2 elixir, 3 flask, 4 scroll, 5 food and drink, 7 bandage
 local USEFUL_CONSUMABLE = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [7] = true }
+-- Engineering's bombs, dynamite, dummies and devices: kept by an engineer, who can use them
+local EXPLOSIVE = {}
+for _, id in ipairs({ 4358, 4360, 4365, 4366, 4367, 4370, 4374, 4378, 4380, 4384, 4388, 4390, 4392, 4394, 4395, 4398, 4403, 4852, 6714,
+    10507, 10514, 10562, 10586, 10646, 15993, 16005, 16023, 16040, 18232, 18588, 18594, 18641,
+    260792, 260793, 260795, 260797, 260798, 260800, 260803, 260805, 260809, 260814, 260816, 260817, 260818 }) do -- (WoW Forever's own)
+    EXPLOSIVE[id] = true
+end
 local MANA_CLASSES = { MAGE = true, WARLOCK = true, PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true }
 local MELEE_CLASSES = { WARRIOR = true, ROGUE = true, PALADIN = true, SHAMAN = true, DRUID = true, HUNTER = true }
 -- Stones and oils for weapons, by item ID (the game files them under "other", and some oils under Enchanting)
@@ -371,7 +378,7 @@ end
 
 -- Our reasons talk to you: about another character's items they name it
 local ABOUT = {
-    { "Used by your ", "Used by %s's " }, { "Tool for your ", "Tool for %s's " }, { "Recipe for your ", "Recipe for %s's " },
+    { "Used by your ", "Used by %s's " }, { "Tool for your ", "Tool for %s's " }, { "For your Engineering", "For %s's Engineering" }, { "Recipe for your ", "Recipe for %s's " },
     { "Reagent for your class", "Reagent for %s's class" }, { "you have ", "has " },
     { "than what you wear", "than what %s wears" }, { "You can wear it", "%s can wear it" },
     { "You can't use it", "%s can't use it" }, { "Too low for you", "Too low for %s" },
@@ -827,6 +834,12 @@ local function Unsure(v, why, value, itemID, bound, bindType)
     return v, why, value
 end
 
+-- the same for what isn't gear or a recipe: only green or better (a white one is a vendor's, as ever)
+local function UnsureGreen(quality, v, why, value, itemID, bound, bindType)
+    if quality < 2 then return v, why, value end
+    return Unsure(v, why, value, itemID, bound, bindType)
+end
+
 local function MailTo(name, prof)
     for _, alt in ipairs(ctx.alts) do if alt.name == name then return { key = alt.key, prof = prof } end end
 end
@@ -867,7 +880,7 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
         return "Q", why, 0
     end
     -- a material a quest in your log asks for: kept, so Sell all leaves it alone
-    if not otherChar and ns.QuestNeeded and ns.QuestNeeded(itemID) then
+    if not otherChar and ns.QuestNeeded and ns.QuestNeeded(itemID, name) then
         return "K", "Keep: a quest in your log needs it.", 0
     end
     if KEEP_IDS[itemID] then return "K", type(KEEP_IDS[itemID]) == "string" and KEEP_IDS[itemID] or "Always kept.", 0 end
@@ -955,8 +968,8 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
             return "K", "For your weapon: you can still use it.", 0
         end
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
-        return v, (buff[ctx.class] and ("Too low for you (level %d). "):format(minLevel)
-            or (buff == MANA_CLASSES and "An oil for spellcasters. " or "For melee weapons. ")) .. why, value
+        return UnsureGreen(quality, v, (buff[ctx.class] and ("Too low for you (level %d). "):format(minLevel)
+            or (buff == MANA_CLASSES and "An oil for spellcasters. " or "For melee weapons. ")) .. why, value, itemID, bound, bindType)
     end
 
     -- Consumables you use: potions, elixirs, flasks, scrolls, food, bandages.
@@ -965,7 +978,10 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
         -- item enhancements (armor kits, spikes, weapon chains) go by price
         if subclassID == 6 then
             local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
-            return v, "Item enhancement. " .. why, value
+            return UnsureGreen(quality, v, "Item enhancement. " .. why, value, itemID, bound, bindType)
+        end
+        if EXPLOSIVE[itemID] and ctx.skills and ctx.skills["Engineering"] then
+            return "K", "For your Engineering: kept.", 0
         end
         if USEFUL_CONSUMABLE[subclassID] then
             -- food and drink go out of date faster (better food every 10 levels); potions and the rest after 20
@@ -975,7 +991,7 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
             if not good and (minLevel or 0) > 0 and ctx.level and minLevel < ctx.level - gap then
                 -- too low to be useful to you: it goes, but to whoever pays more (auction house or vendor)
                 local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
-                return v, ("Too low for you (level %d). "):format(minLevel) .. why, value
+                return UnsureGreen(quality, v, ("Too low for you (level %d). "):format(minLevel) .. why, value, itemID, bound, bindType)
             end
             return "K", "Consumable you can still use.", 0
         end
@@ -984,8 +1000,9 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
         if bound or not ns.AuctionPrice(itemID) then
             -- nobody sells it at the auction house: vendor
             if ns.HasPrices() and vendor > 0 then
-                return "S", (bound and "Soulbound, it can't go on the auction house: vendor for "
-                    or "Nobody sells it on the auction house: vendor for ") .. Money(vendor * count) .. ".", vendor * count
+                return UnsureGreen(quality, "S", (bound and "Soulbound, it can't go on the auction house: vendor for "
+                    or "Nobody sells it on the auction house: vendor for ") .. Money(vendor * count) .. ".", vendor * count,
+                    itemID, bound, bindType)
             end
             if bound then return "K", "Soulbound: it can't go on the auction house.", 0 end
             return "K", "No auction price: kept.", 0
@@ -1008,9 +1025,10 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
         end
         local later = from and who == "you" and from > (ctx.skills[prof] or 0) and (" (from skill %d)"):format(from) or ""
         if who == "you" then return "K", "Used by your " .. prof .. later .. ".", 0 end
+        if who and bound then return "K", ("Used by %s's %s, but it's soulbound: it can't be mailed."):format(who, prof), 0 end
         if who then return "K", ("Used by %s's %s: mail it."):format(who, prof), 0, nil, nil, MailTo(who, prof) end
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
-        return v, "No profession of yours uses it. " .. why, value
+        return UnsureGreen(quality, v, "No profession of yours uses it. " .. why, value, itemID, bound, bindType)
     end
 
     -- Recipes
@@ -1032,8 +1050,8 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
             end
             local need = rank and skill and rank > skill
                 and (" (needs %d, %s %d)"):format(rank, who == "you" and "you have" or "has", skill) or ""
-            -- too far for you: maybe not for another character of yours
-            if who == "you" and rank and skill and rank > skill + REACH and not bound then
+            -- too far for you, or for the first of your characters with it: maybe not for another one
+            if who and rank and skill and rank > skill + REACH and not bound then
                 for _, alt in ipairs(ctx.alts) do
                     local s = alt.profs[prof]
                     if s and rank <= s + REACH then
@@ -1050,6 +1068,9 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
                     value, itemID, bound, bindType)
             end
             if who == "you" then return "K", "Recipe for your " .. prof .. need .. ".", 0 end
+            if who and bound then
+                return "K", ("Recipe for %s's %s%s, but it's soulbound: it can't be mailed."):format(who, prof, need), 0
+            end
             if who then return "K", ("Recipe for %s's %s%s: mail it."):format(who, prof, need), 0, nil, nil, MailTo(who, prof) end
             if known then
                 local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
@@ -1080,13 +1101,13 @@ local function Evaluate(info, isQuest, startsQuest, otherChar)
     -- Spell reagents of other classes (a Light Feather in a hunter's bags): by price
     if reagent then
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
-        return v, "A reagent for other classes. " .. why, value
+        return UnsureGreen(quality, v, "A reagent for other classes. " .. why, value, itemID, bound, bindType)
     end
 
     -- Ammo and quivers: by price when your class doesn't shoot
     if (classID == 6 or classID == 11) and ctx.class and not AMMO_CLASSES[ctx.class] then
         local v, value, why = BestPrice(itemID, vendor, count, nil, bound)
-        return v, "Your class doesn't use it. " .. why, value
+        return UnsureGreen(quality, v, "Your class doesn't use it. " .. why, value, itemID, bound, bindType)
     end
 
     -- Bags, ammo, reagents, keys: keep
@@ -1240,6 +1261,12 @@ do
         end
     end
 
+    -- the item's name in an objective's text: "Name: 1/5" or "1/5 Name"
+    local function Bare(text)
+        return (text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
+            :gsub("%s*\239\188\154%s*%d+%s*/%s*%d+%s*$", "")) -- (Chinese clients' full-width colon)
+    end
+
     -- the quest in your log that asks for an item by this name, if any (the game's own objectives: a
     -- check that needs no data, done before anything is called safe to destroy), and whether the objective
     -- names exactly this item ("Name: 1/5"), not just something with its name in it
@@ -1251,15 +1278,32 @@ do
             if q and not q.isHeader and q.questID and C_QuestLog.GetQuestObjectives then
                 for _, o in ipairs(C_QuestLog.GetQuestObjectives(q.questID) or {}) do
                     if o.type == "item" and o.text and o.text:find(itemName, 1, true) then
-                        local bare = o.text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
-                            :gsub("%s*\239\188\154%s*%d+%s*/%s*%d+%s*$", "") -- (Chinese clients' full-width colon)
-                        if bare == itemName then return q.questID, true end
+                        if Bare(o.text) == itemName then return q.questID, true end
                         first = first or q.questID
                     end
                 end
             end
         end
         return first, false
+    end
+
+    -- every item the quests in your log name exactly: name -> quest. Read once per frame, not for every bag slot.
+    local logNames, logAt
+    local function LogNames()
+        local now = GetTime()
+        if logNames and logAt == now then return logNames end
+        logNames, logAt = {}, now
+        if not (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo and C_QuestLog.GetQuestObjectives) then return logNames end
+        for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
+            local q = C_QuestLog.GetInfo(i)
+            if q and not q.isHeader and q.questID then
+                for _, o in ipairs(C_QuestLog.GetQuestObjectives(q.questID) or {}) do
+                    local bare = o.type == "item" and o.text and Bare(o.text)
+                    if bare and bare ~= "" and not logNames[bare] then logNames[bare] = q.questID end
+                end
+            end
+        end
+        return logNames
     end
 
     -- one quest, for you: state = "log", "done", "closed", "other", "faction", "repeat" or "open"
@@ -1312,14 +1356,18 @@ do
         return (UnitLevel("player") or 0) - level > range
     end
 
-    -- is it an item one of the quests in your log needs?
-    function ns.QuestNeeded(itemID)
-        local raw = ns.ITEM_QUESTS and ns.ITEM_QUESTS[itemID]
-        if not raw and not Learned(itemID) then return false end
-        for _, q in ipairs((ItemQuests(itemID))) do
-            if (q[2] == "For" or q[2] == "Then") and InLog(q[1]) then return true end
+    -- is it an item one of the quests in your log needs? (by the bundled data, or by the log itself: WoW Forever's
+    -- own quests ask for cloth, hides and other materials too. Remembered, so the tooltip names the quest)
+    function ns.QuestNeeded(itemID, itemName)
+        if (ns.ITEM_QUESTS and ns.ITEM_QUESTS[itemID]) or Learned(itemID) then
+            for _, q in ipairs((ItemQuests(itemID))) do
+                if (q[2] == "For" or q[2] == "Then") and InLog(q[1]) then return true end
+            end
         end
-        return false
+        local qid = itemName and LogNames()[itemName]
+        if not qid then return false end
+        Learn(itemID, qid)
+        return true
     end
 
     -- for items that aren't quest items: the quests that still ask for it (in your log, not taken, repeatable)
